@@ -161,7 +161,20 @@
     function isDM() { return !!G.creds(); }
     function reset() { built = false; lobbies = []; curId = null; lob = null; selTok = null; npcs = []; npcOpen = {}; zm = { s: 1, x: 0, y: 0 }; clear(root); stop(); }
     function stop() { if (timer) { clearInterval(timer); timer = null; } }
-    function start() { stop(); if (!isDM()) timer = setInterval(function () { if (!document.hidden) poll(); }, 5000); }
+    function start() { stop(); timer = setInterval(function () { if (document.hidden) return; if (isDM()) rvPoll(); else poll(); }, isDM() ? 6000 : 5000); }
+    // Headmaster: pick up squares players have opened, their counts and the log, without touching anything else being edited.
+    function rvPoll() {
+      if (!lob || !lob.rv || !lob.rv.on || Date.now() - lastEdit < 3000) return; var id = lob.id;
+      call('map', { action: 'rvstate', id: id }).then(function (r) {
+        if (!r.ok || !lob || lob.id !== id || !lob.rv) return;
+        var sig = JSON.stringify([r.j.opened, r.j.players, r.j.log]); if (sig === lob._rvsig) return; lob._rvsig = sig;
+        var changed = JSON.stringify(lob.rv.opened) !== JSON.stringify(r.j.opened);
+        lob.rv.opened = r.j.opened; lob.rv.log = r.j.log; lob.rev = r.j.rev;
+        Object.keys(r.j.players).forEach(function (u) { var p = lob.rv.players[u]; lob.rv.players[u] = { max: p ? p.max : r.j.players[u].max, left: r.j.players[u].left }; });
+        if (changed && ui.fogl) { clear(ui.fogl); ui.ftiles = {}; lob.fog.forEach(function (c) { if (!isOpened(c[0], c[1])) addFog(c[0], c[1]); }); if (ui.fcnt) ui.fcnt.textContent = fogCount() + ' hidden'; }
+        if (ui.rvfill) ui.rvfill();
+      });
+    }
 
     function build() {
       clear(root); built = true;
@@ -170,11 +183,11 @@
       ui.names = h('button', { type: 'button', className: 'btn sq mp-names' });
       ui.names.onclick = function () { try { localStorage.setItem('gehenna-map-names', namesOn() ? '0' : '1'); } catch (e) { namesOff = !namesOff; } applyNames(); };
       ui.box = h('div', { className: 'mp-box' + (isDM() ? ' edit' : '') }); applyNames();
-      ui.msg = h('p', { className: 'mono hb-note' }); ui.npcs = h('div', { className: 'mp-npcs' });
+      ui.msg = h('p', { className: 'mono hb-note' }); ui.npcs = h('div', { className: 'mp-npcs' }); ui.rvbar = h('p', { className: 'mono hb-note', role: 'status' });
       ui.side = h('div', { className: 'mp-side' });
       root.appendChild(h('div', { className: 'hb-wrap' }, [
         h('div', { className: 'mp-head' }, [ui.tabs, ui.names, ui.status]),
-        h('div', { className: 'mp-body' }, [h('div', { className: 'mp-stage' }, [ui.box, ui.msg, isDM() ? null : ui.npcs]), isDM() ? ui.side : null]),
+        h('div', { className: 'mp-body' }, [h('div', { className: 'mp-stage' }, [ui.box, isDM() ? null : ui.rvbar, ui.msg, isDM() ? null : ui.npcs]), isDM() ? ui.side : null]),
       ]));
       if (window.ResizeObserver) new ResizeObserver(fit).observe(ui.box); else window.addEventListener('resize', fit);
       if (!isDM()) setupZoom();
@@ -225,6 +238,8 @@
       if (!lob || !ui.grid) return; var w = ui.box.clientWidth, c = w * lob.cell / 100; ui.grid.style.backgroundSize = c + 'px ' + c + 'px';
       Object.keys(ui.tiles || {}).forEach(function (k) { layTile(ui.tiles[k], c); });
       Object.keys(ui.ftiles || {}).forEach(function (k) { layTile(ui.ftiles[k], c); });
+      Object.keys(ui.mtiles || {}).forEach(function (k) { lay2(ui.mtiles[k], c); });
+      Object.keys(ui.rtiles || {}).forEach(function (k) { lay2(ui.rtiles[k], c); });
     }
     /* coloured squares: they belong to the grid, so they follow the square size */
     function layTile(t, c) { var s = t.el.style; s.left = (t.col * c) + 'px'; s.top = (t.row * c) + 'px'; s.width = c + 'px'; s.height = c + 'px'; }
@@ -239,17 +254,33 @@
       if (color) { lob.cells.push([col, row, color]); addTile(col, row, color); }
     }
     /* hidden tiles: solid black over the picture and the tokens. The headmaster sees them see-through (with a dashed edge) so the map stays workable. */
+    var RV0 = function () { return { on: false, locks: [], stops: [], players: {}, opened: [], log: [], rehide: [] }; };
+    function isOpened(col, row) { return !!(lob && lob.rv && lob.rv.opened && lob.rv.opened.some(function (c) { return c[0] === col && c[1] === row; })); }
+    function fogCount() { return (lob.fog || []).filter(function (c) { return !isOpened(c[0], c[1]); }).length; }
+    function lay2(t, c) { layTile(t, c); t.el.style.fontSize = (c * 0.55) + 'px'; }
+    /* the headmaster's marks: blocked squares (players are told they cannot be revealed) and stop squares (secret: revealing one ends that player's turn of reveals) */
+    function addMark(kind, col, row) {
+      var el = h('div', { className: 'mp-mk ' + kind, text: kind === 'lock' ? '\u{1F512}' : '\u26D4' }); ui.marks.appendChild(el);
+      var t = { el: el, col: col, row: row }; ui.mtiles[kind + ':' + col + ',' + row] = t; lay2(t, ui.box.clientWidth * lob.cell / 100);
+    }
+    function setMark(kind, col, row, on) {
+      var list = kind === 'lock' ? 'locks' : 'stops'; lob.rv = lob.rv || RV0(); var arr = lob.rv[list] = lob.rv[list] || [], k = kind + ':' + col + ',' + row, cur = ui.mtiles[k];
+      var has = arr.some(function (c) { return c[0] === col && c[1] === row; });
+      if (!on) { if (cur) { cur.el.remove(); delete ui.mtiles[k]; } lob.rv[list] = arr.filter(function (c) { return !(c[0] === col && c[1] === row); }); return; }
+      if (!has) arr.push([col, row]); if (!cur) addMark(kind, col, row);
+    }
     function addFog(col, row) {
       var el = h('div', { className: 'mp-fog' }); ui.fogl.appendChild(el);
       var t = { el: el, col: col, row: row }; ui.ftiles[col + ',' + row] = t; layTile(t, ui.box.clientWidth * lob.cell / 100);
     }
     function setFog(col, row, on) {
       var k = col + ',' + row, cur = ui.ftiles[k];
+      if (on && !cur && lob.rv && isOpened(col, row)) { lob.rv.opened = lob.rv.opened.filter(function (c) { return !(c[0] === col && c[1] === row); }); (lob.rv.rehide = lob.rv.rehide || []).push([col, row]); }
       if (!!cur === !!on) return;
       if (cur) { cur.el.remove(); delete ui.ftiles[k]; }
       lob.fog = (lob.fog || []).filter(function (c) { return !(c[0] === col && c[1] === row); });
       if (on) { lob.fog.push([col, row]); addFog(col, row); }
-      if (ui.fcnt) ui.fcnt.textContent = lob.fog.length + ' hidden';
+      if (ui.fcnt) ui.fcnt.textContent = fogCount() + ' hidden';
     }
     function fogClasses() { if (!ui.box) return; ui.box.classList.toggle('fogoff', lob && lob.fogOn === false); ui.box.classList.toggle('fogprev', !!fogPrev); }
     function place(t, el) { el.style.left = (t.x * 100) + '%'; el.style.top = (t.y * 100) + '%'; el.style.width = (lob.cell * 0.9 * (lob.tokScale || 1) * (t.size || 1)) + '%'; }
@@ -265,7 +296,12 @@
       ui.box.classList.toggle('painting', isDM() && paint.on);
       lob.tokens.forEach(function (t) { ui.box.appendChild(tokenEl(t)); });
       lob.fog = lob.fog || []; ui.fogl = h('div', { className: 'mp-fogl' }); ui.box.appendChild(ui.fogl); ui.ftiles = {};
-      lob.fog.forEach(function (c) { addFog(c[0], c[1]); }); fogClasses();
+      lob.fog.forEach(function (c) { if (!isOpened(c[0], c[1])) addFog(c[0], c[1]); }); fogClasses();
+      ui.mtiles = {}; ui.rtiles = {};
+      if (isDM()) {
+        ui.marks = h('div', { className: 'mp-marks' }); ui.box.appendChild(ui.marks);
+        lob.rv = lob.rv || RV0(); (lob.rv.locks || []).forEach(function (c) { addMark('lock', c[0], c[1]); }); (lob.rv.stops || []).forEach(function (c) { addMark('stop', c[0], c[1]); });
+      } else drawReveal();
       if (!lob.image && isDM()) ui.box.appendChild(h('p', { className: 'mp-hint mono', text: 'Upload a map image on the right.' }));
       if (!isDM()) wrapZoom();
       fit();
@@ -307,7 +343,7 @@
       ev.preventDefault(); ui.box.setPointerCapture(ev.pointerId);
       var prev = null;
       var cellAt = function (m) { var r = ui.box.getBoundingClientRect(), c = ui.box.clientWidth * lob.cell / 100; return { x: m.clientX - r.left - ui.box.clientLeft, y: m.clientY - r.top - ui.box.clientTop, c: c, w: ui.box.clientWidth, h: ui.box.clientHeight }; };
-      var hit = function (x, y, c, w, hh) { if (x < 0 || y < 0 || x >= w || y >= hh) return; if (paint.fog) setFog(Math.floor(x / c), Math.floor(y / c), !paint.erase); else setTile(Math.floor(x / c), Math.floor(y / c), paint.erase ? null : paint.color); };
+      var hit = function (x, y, c, w, hh) { if (x < 0 || y < 0 || x >= w || y >= hh) return; if (paint.mark) { var mc = Math.floor(x / c), mr = Math.floor(y / c); if (paint.mark === 'any') { setMark('lock', mc, mr, false); setMark('stop', mc, mr, false); } else setMark(paint.mark, mc, mr, !paint.erase); } else if (paint.fog) setFog(Math.floor(x / c), Math.floor(y / c), !paint.erase); else setTile(Math.floor(x / c), Math.floor(y / c), paint.erase ? null : paint.color); };
       var go = function (m) {
         var a = cellAt(m);
         if (prev) { var n = Math.max(1, Math.ceil(Math.hypot(a.x - prev.x, a.y - prev.y) / (a.c / 3))); for (var i = 1; i <= n; i++) hit(prev.x + (a.x - prev.x) * i / n, prev.y + (a.y - prev.y) * i / n, a.c, a.w, a.h); } else hit(a.x, a.y, a.c, a.w, a.h);
@@ -326,6 +362,46 @@
     }
 
 
+
+    /* ---- players: the squares they may open (arrows), blocked squares (locks) and the reveals they have left ---- */
+    function toast(text) {
+      if (!ui.toast) return; ui.toast.textContent = text; ui.toast.classList.add('on'); clearTimeout(ui.toastT);
+      ui.toastT = setTimeout(function () { ui.toast.classList.remove('on'); }, 3500);
+    }
+    function rvBar() {
+      if (!ui.rvbar) return; var m = lob && lob.rv && lob.rv.on ? lob.rv.mine : null;
+      ui.rvbar.textContent = m ? (m.left > 0 ? 'You can reveal ' + m.left + ' more square' + (m.left === 1 ? '' : 's') + ' this turn (of ' + m.max + '). Tap an arrow next to the dark area.' : 'You have no reveals left this turn.') : '';
+    }
+    function drawReveal() {
+      var rv = lob && lob.rv; ui.rvl = null; rvBar();
+      if (!rv || !rv.on || !rv.mine || lob.fogOn === false || !(lob.fog || []).length) return;
+      ui.rvl = h('div', { className: 'mp-rvl' }); ui.box.appendChild(ui.rvl);
+      var cols = Math.ceil(100 / lob.cell), rows = Math.ceil(56.25 / lob.cell), hid = {};
+      lob.fog.forEach(function (c) { hid[c[0] + ',' + c[1]] = 1; });
+      var locked = {}; (rv.locks || []).forEach(function (c) { locked[c[0] + ',' + c[1]] = 1; });
+      var seen = function (c, r) { return c >= 0 && r >= 0 && c < cols && r < rows && !hid[c + ',' + r]; };
+      lob.fog.forEach(function (c) {
+        var col = c[0], row = c[1], arrow = null;
+        [[-1, 0, '\u2192'], [1, 0, '\u2190'], [0, -1, '\u2193'], [0, 1, '\u2191']].forEach(function (d) { if (!arrow && seen(col + d[0], row + d[1])) arrow = d[2]; });
+        if (!arrow) return;
+        var isLock = !!locked[col + ',' + row]; if (!isLock && rv.mine.left <= 0) return;
+        var el = h('div', { className: 'mp-rv ' + (isLock ? 'lock' : 'go'), text: isLock ? '\u{1F512}' : arrow, 'data-c': String(col), 'data-r': String(row), 'data-l': isLock ? '1' : '0', role: 'button', 'aria-label': isLock ? 'Blocked square' : 'Reveal this square' });
+        ui.rvl.appendChild(el); var t = { el: el, col: col, row: row }; ui.rtiles[col + ',' + row] = t; lay2(t, ui.box.clientWidth * lob.cell / 100);
+      });
+    }
+    var rvBusy = false;
+    function rvTap(col, row, isLock) {
+      if (rvBusy || !lob) return;
+      if (isLock) { toast('This square cannot be revealed.'); return; }
+      rvBusy = true; var id = lob.id;
+      call('map', { action: 'reveal', id: id, col: col, row: row }).then(function (r) {
+        rvBusy = false; if (!lob || lob.id !== id) return;
+        if (!r.ok) { toast(r.j.error || 'That did not work.'); if (r.j.locked) return; poll(); return; }
+        var l = r.j.lobby; lob.fog = l.fog; lob.tokens = l.tokens; lob.rv = l.rv; lob.rev = l.rev;
+        drawBox(); toast(r.j.message || 'Revealed.'); loadNpcs();
+      }, function () { rvBusy = false; toast('Could not reach the server.'); });
+    }
+
     /* ---- viewing: zoom and pan (players only; the headmaster edits the map, players can only look) ---- */
     function zApply() {
       if (!ui.zoom || !ui.box) return;
@@ -340,6 +416,7 @@
       var z = h('div', { className: 'mp-zoom' });
       Array.prototype.slice.call(ui.box.childNodes).forEach(function (n) { z.appendChild(n); });
       ui.box.appendChild(z); ui.zoom = z;
+      ui.toast = h('div', { className: 'mp-toast', role: 'status' }); ui.box.appendChild(ui.toast);
       ui.box.appendChild(h('div', { className: 'mp-zc' }, [['+', 'Zoom in', 1.4], ['\u2212', 'Zoom out', 1 / 1.4], ['\u27F2', 'Reset zoom', 0]].map(function (d) {
         var b = h('button', { type: 'button', text: d[0], title: d[1], 'aria-label': d[1] });
         b.onclick = function () { if (d[2]) zAt(ui.box.clientWidth / 2, ui.box.clientHeight / 2, zm.s * d[2]); else { zm = { s: 1, x: 0, y: 0 }; zApply(); } };
@@ -348,7 +425,7 @@
       zApply();
     }
     function setupZoom() {
-      var ptrs = {}, count = 0, moved = 0, tapTok = null, lastTap = 0;
+      var ptrs = {}, count = 0, moved = 0, tapTok = null, tapRv = null, lastTap = 0;
       var pts = function () { return Object.keys(ptrs).map(function (k) { return ptrs[k]; }); };
       ui.box.addEventListener('wheel', function (ev) {
         if (!lob || (!ev.ctrlKey && !ev.metaKey && zm.s <= 1.001)) return;
@@ -362,7 +439,7 @@
         if (!lob || ev.target.closest('.mp-zc')) return;
         if (!ptrs[ev.pointerId]) count++;
         ptrs[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
-        if (count === 1) { moved = 0; var tk = ev.target.closest && ev.target.closest('.mp-tok[data-reg]'); tapTok = tk ? tk.getAttribute('data-reg') : null; }
+        if (count === 1) { moved = 0; var tk = ev.target.closest && ev.target.closest('.mp-tok[data-reg]'); tapTok = tk ? tk.getAttribute('data-reg') : null; var rb = ev.target.closest && ev.target.closest('.mp-rv[data-c]'); tapRv = rb ? [+rb.getAttribute('data-c'), +rb.getAttribute('data-r'), rb.getAttribute('data-l') === '1'] : null; }
         try { ui.box.setPointerCapture(ev.pointerId); } catch (e) {}
       });
       ui.box.addEventListener('pointermove', function (ev) {
@@ -382,8 +459,8 @@
         if (!ptrs[ev.pointerId]) return;
         delete ptrs[ev.pointerId]; count = Math.max(0, count - 1);
         if (count === 0 && ev.type === 'pointerup' && moved < 8) {
-          if (tapTok) openNpc(tapTok);
-          var now = Date.now(); if (!tapTok && now - lastTap < 300 && ev.pointerType === 'touch') { var r = ui.box.getBoundingClientRect(); if (zm.s > 1.001) { zm = { s: 1, x: 0, y: 0 }; zApply(); } else zAt(ev.clientX - r.left, ev.clientY - r.top, 2.5); lastTap = 0; } else lastTap = now;
+          if (tapRv) rvTap(tapRv[0], tapRv[1], tapRv[2]); else if (tapTok) openNpc(tapTok);
+          var now = Date.now(); if (!tapTok && !tapRv && now - lastTap < 300 && ev.pointerType === 'touch') { var r = ui.box.getBoundingClientRect(); if (zm.s > 1.001) { zm = { s: 1, x: 0, y: 0 }; zApply(); } else zAt(ev.clientX - r.left, ev.clientY - r.top, 2.5); lastTap = 0; } else lastTap = now;
         }
       };
       ui.box.addEventListener('pointerup', end); ui.box.addEventListener('pointercancel', end);
@@ -432,16 +509,17 @@
     }
 
     /* saving (headmaster) */
+    var lastEdit = 0;
     function save(now) {
-      if (!lob) return;
+      if (!lob) return; lastEdit = Date.now();
       ui.status.textContent = 'Saving…'; clearTimeout(saveT);
       saveT = setTimeout(function () {
-        var l = { id: lob.id, name: lob.name, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
+        var l = { id: lob.id, name: lob.name, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
         if (lob._img) l.image = lob.image;
-        var id = lob.id;
+        var id = lob.id, rhN = lob.rv && lob.rv.rehide ? lob.rv.rehide.length : 0; lastEdit = Date.now();
         call('map', { action: 'save', lobby: l }).then(function (r) {
           if (!r.ok) { ui.status.textContent = r.j.error || 'Save failed'; return; }
-          if (lob && lob.id === id) { lob.rev = r.j.lobby.rev; lob._img = false; (r.j.tokens || []).forEach(function (s) { var t = lob.tokens.filter(function (x) { return x.id === s.id; })[0]; if (!t) return; t.src = s.src; delete t.up; if (s.img && t.img !== s.img) { t.img = s.img; var old = ui.box.querySelector('.mp-tok[data-id="' + s.id + '"]'); if (old && !old.matches(':active')) old.replaceWith(tokenEl(t)); } }); }
+          if (lob && lob.id === id) { lob.rev = r.j.lobby.rev; lob._img = false; if (lob.rv && lob.rv.rehide) lob.rv.rehide = lob.rv.rehide.slice(rhN); (r.j.tokens || []).forEach(function (s) { var t = lob.tokens.filter(function (x) { return x.id === s.id; })[0]; if (!t) return; t.src = s.src; delete t.up; if (s.img && t.img !== s.img) { t.img = s.img; var old = ui.box.querySelector('.mp-tok[data-id="' + s.id + '"]'); if (old && !old.matches(':active')) old.replaceWith(tokenEl(t)); } }); }
           lobbies = r.j.lobbies; ui.status.textContent = 'Saved.'; drawTabs();
         });
       }, now ? 0 : 500);
@@ -485,24 +563,63 @@
         h('label', { className: 'fl' }, [h('span', { text: 'Token placing' }), sn]),
         note('Drag the map image to move it. Drag a token to move it. Use Fine or Free to put several tokens in one square.'),
       ]));
-      markers = []; ui.side.appendChild(paintCard()); ui.side.appendChild(fogCard());
+      markers = []; ui.side.appendChild(paintCard()); ui.side.appendChild(fogCard()); ui.side.appendChild(rvCard());
       ui.side.appendChild(h('div', { className: 'mp-card' }, [h('p', { className: 'mono red', text: 'Souls in this lobby' }), mem, note('Players only see lobbies they are in.')]));
       ui.side.appendChild(tokenCard());
       ui.side.appendChild(h('div', { className: 'mp-card' }, [del]));
     }
+
+    function rvCard() {
+      lob.rv = lob.rv || RV0();
+      var on = h('input', { type: 'checkbox', checked: !!lob.rv.on }); on.onchange = function () { lob.rv.on = on.checked; save(true); };
+      var lockB = h('button', { type: 'button', className: 'btn', 'aria-pressed': 'false' }), stopB = h('button', { type: 'button', className: 'btn', 'aria-pressed': 'false' }), eraseB = h('button', { type: 'button', className: 'btn', 'aria-pressed': 'false' });
+      function mark() {
+        var l = paint.on && paint.mark === 'lock' && !paint.erase, s = paint.on && paint.mark === 'stop' && !paint.erase, e = paint.on && paint.mark === 'any' && paint.erase;
+        lockB.textContent = l ? 'Marking blocked: ON' : 'Mark blocked squares'; lockB.setAttribute('aria-pressed', String(l));
+        stopB.textContent = s ? 'Marking stop: ON' : 'Mark stop squares'; stopB.setAttribute('aria-pressed', String(s));
+        eraseB.textContent = e ? 'Erasing marks: ON' : 'Erase marks'; eraseB.setAttribute('aria-pressed', String(e));
+      }
+      markers.push(mark); mark();
+      var go = function (kind, erase) { return function () { if (paint.on && paint.mark === kind && !!paint.erase === erase) paint.on = false; else { paint.mark = kind; paint.erase = erase; paint.fog = false; paint.on = true; } markAll(); }; };
+      lockB.onclick = go('lock', false); stopB.onclick = go('stop', false); eraseB.onclick = go('any', true);
+      var body = h('div', { className: 'rv-body' }), turn = h('button', { type: 'button', className: 'btn', text: 'New turn: give everyone their reveals back' });
+      turn.onclick = function () { call('map', { action: 'rvturn', id: lob.id }).then(function (r) { if (r.ok) { Object.keys(r.j.players).forEach(function (u) { if (lob.rv.players[u]) lob.rv.players[u].left = r.j.players[u].left; }); ui.rvfill(); } }); };
+      var chars = G.chars(), nameOf = function (id) { var c = chars.filter(function (x) { return x.id === id; })[0]; return c ? (c.name || 'Unnamed') : 'Someone'; };
+      ui.rvfill = function () {
+        clear(body); var mem = (lob.members || []).filter(function (id) { return chars.some(function (c) { return c.id === id; }); });
+        if (!mem.length) body.appendChild(note('Add souls to this lobby first (Souls in this lobby, below).'));
+        mem.forEach(function (id) {
+          var p = lob.rv.players[id], cb = h('input', { type: 'checkbox', checked: !!p }), mx = h('input', { type: 'number', min: 1, max: 50, value: p ? p.max : 3, className: 'ni', 'aria-label': 'Reveals per turn' });
+          cb.onchange = function () { if (cb.checked) lob.rv.players[id] = { max: Math.max(1, +mx.value || 3), left: Math.max(1, +mx.value || 3) }; else delete lob.rv.players[id]; save(); ui.rvfill(); };
+          mx.oninput = function () { if (lob.rv.players[id]) { lob.rv.players[id].max = Math.max(1, Math.min(50, Math.floor(+mx.value) || 1)); save(); } };
+          var rs = h('button', { type: 'button', className: 'link', text: 'Refill' }); rs.onclick = function () { call('map', { action: 'rvturn', id: lob.id, user: id }).then(function (r) { if (r.ok && lob.rv.players[id]) { lob.rv.players[id].left = r.j.players[id].left; ui.rvfill(); } }); };
+          body.appendChild(h('div', { className: 'rv-row' }, [h('label', { className: 'chk' }, [cb, h('span', { text: nameOf(id) })]), p ? h('span', { className: 'rv-n' }, [mx, h('small', { className: 'mono', text: ' per turn · ' + p.left + ' left' }), rs]) : null]));
+        });
+        var log = (lob.rv.log || []).slice(-6).reverse();
+        if (log.length) { body.appendChild(h('p', { className: 'mono red', text: 'Recent reveals' })); log.forEach(function (e) { body.appendChild(h('p', { className: 'mono' + (e.stop ? ' rv-stop' : ''), text: nameOf(e.by) + ' opened (' + (e.col + 1) + ', ' + (e.row + 1) + ')' + (e.stop ? ' and hit a stop square' : '') })); }); }
+      };
+      ui.rvfill();
+      return h('div', { className: 'mp-card' }, [
+        h('p', { className: 'mono red', text: 'Player reveals' }),
+        h('label', { className: 'chk' }, [on, h('span', { text: 'Chosen souls may reveal hidden squares' })]),
+        h('div', { className: 'ef' }, [lockB, stopB, eraseB]),
+        body, turn,
+        note('A soul can only open a hidden square that touches one they can already see, so keep a starting area open. Blocked squares show a lock and tell them “This square cannot be revealed.” Stop squares are secret: when a soul opens one, they lose the rest of their reveals for that turn, which is how you say “they ran into an enemy”. Counts are per turn; press New turn when a new round begins.'),
+      ]);
+    }
     function paintCard() {
       var COL = [['#2ecc71', 'Green'], ['#3b82f6', 'Blue'], ['#ef4444', 'Red'], ['#f59e0b', 'Orange'], ['#eab308', 'Yellow'], ['#a855f7', 'Purple'], ['#06b6d4', 'Cyan'], ['#ffffff', 'White']];
-      var onb = h('button', { type: 'button', className: 'btn', text: paint.on && !paint.fog ? 'Painting: ON' : 'Paint tiles: OFF', 'aria-pressed': String(paint.on && !paint.fog) });
+      var onb = h('button', { type: 'button', className: 'btn', text: paint.on && !paint.fog && !paint.mark ? 'Painting: ON' : 'Paint tiles: OFF', 'aria-pressed': String(paint.on && !paint.fog && !paint.mark) });
       var custom = h('input', { type: 'color', value: paint.color, 'aria-label': 'Custom colour' }), er = h('button', { type: 'button', className: 'mp-sw er', text: 'Erase', 'aria-pressed': String(paint.erase) });
-      var sws = COL.map(function (c) { var b = h('button', { type: 'button', className: 'mp-sw', title: c[1], 'aria-label': c[1], 'aria-pressed': String(!paint.erase && paint.color === c[0]) }); b.style.background = c[0]; b.onclick = function () { paint.color = c[0]; paint.erase = false; paint.fog = false; paint.on = true; markAll(); }; return b; });
+      var sws = COL.map(function (c) { var b = h('button', { type: 'button', className: 'mp-sw', title: c[1], 'aria-label': c[1], 'aria-pressed': String(!paint.erase && paint.color === c[0]) }); b.style.background = c[0]; b.onclick = function () { paint.color = c[0]; paint.erase = false; paint.fog = false; paint.mark = null; paint.on = true; markAll(); }; return b; });
       function mark() {
-        var mine = paint.on && !paint.fog; onb.textContent = mine ? 'Painting: ON' : 'Paint tiles: OFF'; onb.setAttribute('aria-pressed', String(mine));
+        var mine = paint.on && !paint.fog && !paint.mark; onb.textContent = mine ? 'Painting: ON' : 'Paint tiles: OFF'; onb.setAttribute('aria-pressed', String(mine));
         sws.forEach(function (b, i) { b.setAttribute('aria-pressed', String(mine && !paint.erase && paint.color === COL[i][0])); }); er.setAttribute('aria-pressed', String(mine && paint.erase)); custom.value = paint.color;
       }
       markers.push(mark);
-      onb.onclick = function () { if (paint.on && !paint.fog) paint.on = false; else { paint.fog = false; paint.on = true; } markAll(); };
-      er.onclick = function () { paint.erase = true; paint.fog = false; paint.on = true; markAll(); };
-      custom.oninput = function () { paint.color = custom.value; paint.erase = false; paint.fog = false; paint.on = true; markAll(); };
+      onb.onclick = function () { if (paint.on && !paint.fog && !paint.mark) paint.on = false; else { paint.fog = false; paint.mark = null; paint.on = true; } markAll(); };
+      er.onclick = function () { paint.erase = true; paint.fog = false; paint.mark = null; paint.on = true; markAll(); };
+      custom.oninput = function () { paint.color = custom.value; paint.erase = false; paint.fog = false; paint.mark = null; paint.on = true; markAll(); };
       var clr = h('button', { type: 'button', className: 'btn', text: 'Clear all tiles' });
       G.two(clr, 'Clear all tiles', function () { lob.cells = []; ui.tiles = {}; clear(ui.paint); save(); });
       return h('div', { className: 'mp-card' }, [
@@ -521,10 +638,10 @@
         showB.textContent = rm ? 'Revealing tiles: ON' : 'Reveal a tile'; showB.setAttribute('aria-pressed', String(rm));
       }
       markers.push(mark); mark();
-      hideB.onclick = function () { if (paint.on && paint.fog && !paint.erase) paint.on = false; else { paint.fog = true; paint.erase = false; paint.on = true; } markAll(); };
-      showB.onclick = function () { if (paint.on && paint.fog && paint.erase) paint.on = false; else { paint.fog = true; paint.erase = true; paint.on = true; } markAll(); };
+      hideB.onclick = function () { if (paint.on && paint.fog && !paint.erase) paint.on = false; else { paint.fog = true; paint.mark = null; paint.erase = false; paint.on = true; } markAll(); };
+      showB.onclick = function () { if (paint.on && paint.fog && paint.erase) paint.on = false; else { paint.fog = true; paint.mark = null; paint.erase = true; paint.on = true; } markAll(); };
       var tick = h('input', { type: 'checkbox', checked: lob.fogOn !== false });
-      var cnt = h('span', { className: 'mono', text: (lob.fog || []).length + ' hidden' });
+      var cnt = h('span', { className: 'mono', text: fogCount() + ' hidden' });
       tick.onchange = function () { lob.fogOn = tick.checked; fogClasses(); save(true); };
       var prev = h('input', { type: 'checkbox', checked: fogPrev });
       prev.onchange = function () { fogPrev = prev.checked; fogClasses(); };

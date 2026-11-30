@@ -597,3 +597,23 @@ body.gc-lock { overflow: hidden; }
 /* the page styles every <section> with big padding: the chat tools use sections too */
 .cht-sec, .cht-sect { padding-top: 0; padding-inline: 0; }
 @media (max-width: 52rem) { .cht-side .cht-row[aria-pressed="true"] { background: none; } .cht-side .cht-row[aria-pressed="true"]:not(.unread) { color: var(--muted); } .cht-side .cht-row[aria-pressed="true"] .cht-ico.hash { color: var(--muted); } }
+
+
+/* ---- Player reveals ---- */
+.mp-marks, .mp-rvl { position: absolute; inset: 0; pointer-events: none; }
+.mp-mk { position: absolute; display: grid; place-items: center; border: 1px dashed; line-height: 1; }
+.mp-mk.lock { background: rgba(245, 158, 11, 0.28); border-color: #f59e0b; }
+.mp-mk.stop { background: rgba(239, 68, 68, 0.32); border-color: #ef4444; }
+.mp-rv { position: absolute; display: grid; place-items: center; pointer-events: auto; cursor: pointer; color: #fff; line-height: 1; font-weight: 700; text-shadow: 0 0 6px rgba(0, 0, 0, 0.9); }
+.mp-rv.go { background: rgba(190, 205, 220, 0.2); box-shadow: inset 0 0 0 1px rgba(220, 230, 240, 0.55); animation: rvpulse 1.6s ease-in-out infinite; }
+.mp-rv.go:hover { background: rgba(220, 230, 240, 0.35); }
+.mp-rv.lock { background: rgba(0, 0, 0, 0.55); cursor: not-allowed; opacity: 0.9; }
+@keyframes rvpulse { 50% { background: rgba(190, 205, 220, 0.34); } }
+@media (prefers-reduced-motion: reduce) { .mp-rv.go { animation: none; } }
+.mp-toast { position: absolute; left: 0.5rem; right: 0.5rem; top: 0.5rem; z-index: 25; padding: 0.5rem 0.7rem; background: rgba(5, 4, 4, 0.92); border: 1px solid var(--red); color: var(--fg); font-size: 0.9rem; text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.mp-toast.on { opacity: 1; }
+.rv-body { display: grid; gap: 0.4rem; }
+.rv-row { display: grid; gap: 0.2rem; }
+.rv-n { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; padding-left: 1.6rem; }
+.rv-n .ni { width: 4rem; }
+.rv-stop { color: var(--red-hi); }

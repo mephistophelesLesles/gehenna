@@ -62,10 +62,29 @@ function cleanFog(a) {
   return out;
 }
 // The map box is 16 : 9, so a token's row is y * 100 * (9/16) / squareSize.
-function forPlayer(l) {
-  if (l.fogOn === false || !Array.isArray(l.fog) || !l.fog.length) return Object.assign({}, l, { fog: [], fogOn: l.fogOn !== false });
-  const hid = new Set(l.fog.map((f) => f[0] + ',' + f[1]));
-  return Object.assign({}, l, { tokens: l.tokens.filter((t) => !hid.has(Math.floor(t.x * 100 / l.cell) + ',' + Math.floor(t.y * 100 * 0.5625 / l.cell))) });
+const K = (c) => c[0] + ',' + c[1];
+const dims = (l) => ({ cols: Math.ceil(100 / l.cell), rows: Math.ceil(56.25 / l.cell) });
+// Player reveals: tiles a player opened are kept apart from the headmaster's own hidden list ("fog"), so saving the map can never undo a reveal.
+const hiddenOf = (l) => { const op = new Set(((l.rv && l.rv.opened) || []).map(K)); return (l.fog || []).filter((c) => !op.has(K(c))); };
+function cleanRv(inc, old) {
+  const o = old && old.rv ? old.rv : { on: false, locks: [], stops: [], players: {}, opened: [], log: [] };
+  if (!inc || typeof inc !== 'object') return o;
+  const players = {};
+  Object.keys(inc.players && typeof inc.players === 'object' ? inc.players : {}).filter((id) => ID.test(id)).slice(0, 200).forEach((id) => {
+    const max = num(inc.players[id] && inc.players[id].max, 0, 50, 1), was = o.players[id];
+    players[id] = { max, left: was ? Math.min(was.left, max) : max };
+  });
+  let opened = o.opened || [];
+  if (Array.isArray(inc.rehide)) { const re = new Set(cleanFog(inc.rehide).map(K)); opened = opened.filter((c) => !re.has(K(c))); }
+  return { on: inc.on === true, locks: cleanFog(inc.locks), stops: cleanFog(inc.stops), players, opened, log: o.log || [] };
+}
+function forPlayer(l, uid) {
+  const rv = l.rv || { on: false, locks: [], players: {} }, me = rv.on && uid && rv.players[uid] ? { max: rv.players[uid].max, left: rv.players[uid].left } : null;
+  const pub = { on: !!rv.on, mine: me, locks: rv.on && me ? rv.locks : [] }; // stop squares are never sent to players
+  const hidden = hiddenOf(l);
+  if (l.fogOn === false || !hidden.length) return Object.assign({}, l, { fog: [], fogOn: l.fogOn !== false, rv: pub });
+  const hid = new Set(hidden.map(K));
+  return Object.assign({}, l, { fog: hidden, rv: pub, tokens: l.tokens.filter((t) => !hid.has(Math.floor(t.x * 100 / l.cell) + ',' + Math.floor(t.y * 100 * 0.5625 / l.cell))) });
 }
 function clean(inc, old) {
   return {
@@ -76,6 +95,7 @@ function clean(inc, old) {
     cells: cleanCells(inc.cells),
     fog: inc.fog === undefined && old ? (old.fog || []) : cleanFog(inc.fog),
     fogOn: inc.fogOn === undefined ? (old ? old.fogOn !== false : true) : inc.fogOn !== false,
+    rv: cleanRv(inc.rv, old),
     imgScale: num(inc.imgScale, 0.1, 6, 1), imgX: num(inc.imgX, -3, 3, 0), imgY: num(inc.imgY, -3, 3, 0),
     members: (Array.isArray(inc.members) ? inc.members : []).filter((x) => ID.test(String(x))).slice(0, 200).map(String),
     tokens: (Array.isArray(inc.tokens) ? inc.tokens : []).slice(0, 150).map((t) => ({
@@ -117,13 +137,13 @@ exports.handler = async (event) => {
         all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all);
       }
       const image = (await store.get('img/' + l.id)) || '';
-      return reply(200, { lobby: Object.assign({}, u.admin ? l : forPlayer(l), { image }) });
+      return reply(200, { lobby: Object.assign({}, u.admin ? l : forPlayer(l, u.id), { image }) });
     }
     if (b.action === 'npcs') {
       // The NPCs and monsters standing on this map, as a player is allowed to see them (sealed stats and undisclosed NPCs stay sealed).
       const l = all.find((x) => x.id === String(b.id));
       if (!l || !mine(l)) return reply(404, { error: 'You are not in that lobby.' });
-      const ids = Array.from(new Set((u.admin ? l : forPlayer(l)).tokens.map((t) => /^reg:([A-Za-z0-9-]+)$/.exec(String(t.src || ''))).filter(Boolean).map((m) => m[1]))).filter((i) => RID.test(i));
+      const ids = Array.from(new Set((u.admin ? l : forPlayer(l, u.id)).tokens.map((t) => /^reg:([A-Za-z0-9-]+)$/.exec(String(t.src || ''))).filter(Boolean).map((m) => m[1]))).filter((i) => RID.test(i));
       const reg = getStore('gehenna-registry'), entries = [];
       for (const id of ids) {
         const e = await reg.get(id, { type: 'json' });
@@ -131,8 +151,42 @@ exports.handler = async (event) => {
       }
       return reply(200, { entries });
     }
+    if (b.action === 'reveal') {
+      // A player opens one hidden square. It must touch a square they can already see, must not be blocked, and they need reveals left this turn.
+      const l = all.find((x) => x.id === String(b.id));
+      if (!l || !l.members.includes(u.id)) return reply(404, { error: 'You are not in that lobby.' });
+      const rv = l.rv, col = b.col, row = b.row;
+      if (!rv || !rv.on || l.fogOn === false) return reply(400, { error: 'You cannot reveal squares right now.' });
+      const me = rv.players[u.id];
+      if (!me) return reply(403, { error: 'The headmaster has not given you the power to reveal squares.' });
+      if (me.left <= 0) return reply(400, { error: 'You have no reveals left this turn.' });
+      const { cols, rows } = dims(l), hidden = new Set(hiddenOf(l).map(K));
+      if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= cols || row >= rows) return reply(400, { error: 'That is not a square on the map.' });
+      if (!hidden.has(col + ',' + row)) return reply(400, { error: 'That square is already revealed.' });
+      if (rv.locks.some((c) => c[0] === col && c[1] === row)) return reply(400, { error: 'This square cannot be revealed.', locked: true });
+      const seen = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && !hidden.has(c + ',' + r);
+      if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some((d) => seen(col + d[0], row + d[1]))) return reply(400, { error: 'You can only reveal a square that touches one you can already see.' });
+      const stop = rv.stops.some((c) => c[0] === col && c[1] === row);
+      rv.opened.push([col, row]); me.left = stop ? 0 : me.left - 1;
+      rv.log = (rv.log || []).concat([{ by: u.id, col, row, stop, at: Date.now() }]).slice(-30);
+      l.rev = Date.now();
+      all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all);
+      const pl = forPlayer(l, u.id);
+      return reply(200, { lobby: { rev: l.rev, fog: pl.fog, tokens: pl.tokens, rv: pl.rv }, stopped: stop, message: stop ? 'You found something! You cannot reveal any more squares this turn.' : (me.left > 0 ? 'Revealed. ' + me.left + ' left this turn.' : 'Revealed. That was your last one this turn.') });
+    }
     if (!u.admin) return reply(403, { error: 'Headmaster only.' });
 
+    if (b.action === 'rvstate' || b.action === 'rvturn') {
+      const l = all.find((x) => x.id === String(b.id));
+      if (!l) return reply(404, { error: 'No such lobby.' });
+      l.rv = l.rv || cleanRv({}, null);
+      if (b.action === 'rvturn') {
+        // New turn: give everyone (or one soul) their reveals back.
+        Object.keys(l.rv.players).forEach((id) => { if (!b.user || b.user === id) l.rv.players[id].left = l.rv.players[id].max; });
+        l.rev = Date.now(); all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all);
+      }
+      return reply(200, { rev: l.rev, opened: l.rv.opened, players: l.rv.players, log: l.rv.log || [] });
+    }
     if (b.action === 'save') {
       const inc = b.lobby || {};
       const old = ID.test(String(inc.id || '')) ? all.find((x) => x.id === inc.id) : null;
