@@ -1783,6 +1783,7 @@
       box.appendChild(addi);
       box.appendChild(h('h4', { text: 'Skills and dice' }));
       c.skills.forEach(function (sk) {
+        sk.mapReveal = sk.mapReveal || 0;
         var fx = h('div', { className: 'fxs' });
         sk.effects.forEach(function (e, j) {
           var sel = h('select', {}, TYPES.map(function (t) { return h('option', { text: t, value: t, selected: t === e.type }); })); sel.onchange = function () { e.type = sel.value; };
@@ -1798,7 +1799,7 @@
         var rmk = /^Skill \d+$/.test(sk.label) ? h('button', { type: 'button', className: 'link', text: 'Remove this skill' }) : null;
         if (rmk) rmk.onclick = function () { var j = c.skills.indexOf(sk); if (j >= 0) c.skills.splice(j, 1); draw(); };
         box.appendChild(h('div', { className: 'skill' }, [h('p', { className: 'mono red', text: sk.label }), rmk,
-          h('div', { className: 'g2' }, [txt('Skill name', sk, 'name'), txt('Cooldown / limit', sk, 'cooldown')]), txt('Description', sk, 'text', 3), fx, add,
+          h('div', { className: 'g2' }, [txt('Skill name', sk, 'name'), txt('Cooldown / limit', sk, 'cooldown')]), txt('Description', sk, 'text', 3), num('Reveals map squares per turn (0 = does not reveal the map)', sk, 'mapReveal'), fx, add,
           h('div', { className: 'fl' }, [h('span', { text: 'Buffs and debuffs this skill gives (optional). You apply and end them from the Effects tab.' }), GEH.fxEditor(sk.buffs = sk.buffs || [], draw)])]));
       });
       var addsk = h('button', { type: 'button', className: 'btn', text: '+ Add skill (for when they level up)' });
@@ -1969,7 +1970,7 @@
 
     if (fxl.length) w.appendChild(sec('Active effects', fxl.map(function (x) { return h('div', { className: 'pv-item' }, [h('b', { text: x.stat === 'Other' ? x.note : (x.amt > 0 ? '+' : '') + x.amt + ' ' + x.stat + (x.note ? ' (' + x.note + ')' : '') }), h('span', { className: 'mono', text: (x.amt < 0 ? 'Debuff' : 'Buff') + ' · ' + x.source + ' · ' + (x.perm ? 'permanent' : 'until the headmaster ends it') })]); })));
     w.appendChild(sec('Skills', c.skills.map(function (sk) {
-      var out = h('div', { className: 'pv-skill' }, [h('p', { className: 'mono', text: sk.label }), h('h3', { text: sk.name || sk.label }), sk.cooldown && h('small', { className: 'mono', text: sk.cooldown })]);
+      var out = h('div', { className: 'pv-skill' }, [h('p', { className: 'mono', text: sk.label }), h('h3', { text: sk.name || sk.label }), sk.cooldown && h('small', { className: 'mono', text: sk.cooldown }), sk.mapReveal > 0 && h('small', { className: 'mono red', text: 'Reveals ' + sk.mapReveal + ' map square' + (sk.mapReveal === 1 ? '' : 's') + ' per turn' })]);
       sk.effects.forEach(function (e) {
         var res = h('span', { className: 'mono' }), b = h('button', { type: 'button', className: 'btn', text: 'Roll ' + e.type + ' ' + rollText(e, c) + (e.stat ? ' (incl. ' + e.stat + ')' : '') });
         b.onclick = function () { var x = plain(e.n, e.d, effFlat(e, c)), lab = (sk.name || sk.label) + ' ' + e.type + ' ' + rollText(e, c); b.disabled = true; res.textContent = ''; tumble(x, lab, function () { res.textContent = ' ' + x.txt; logRoll(lab, x.txt); b.disabled = false; }); };

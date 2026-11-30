@@ -39,6 +39,7 @@
 .mp-box.edit { touch-action: none; cursor: grab; }
 .mp-img { position: absolute; max-width: none; height: auto; pointer-events: none; }
 .mp-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, rgba(255, 255, 255, 0.26) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.26) 1px, transparent 1px); }
+.mp-box:not(.edit) .mp-grid { background-image: linear-gradient(to right, rgba(255, 255, 255, 0.5) 0 var(--gl, 1.2px), rgba(0, 0, 0, 0.45) var(--gl, 1.2px) calc(var(--gl, 1.2px) * 2), transparent calc(var(--gl, 1.2px) * 2)), linear-gradient(to bottom, rgba(255, 255, 255, 0.5) 0 var(--gl, 1.2px), rgba(0, 0, 0, 0.45) var(--gl, 1.2px) calc(var(--gl, 1.2px) * 2), transparent calc(var(--gl, 1.2px) * 2)); }
 .mp-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: var(--muted); }
 .mp-hint { position: absolute; left: 0; right: 0; bottom: 0.7rem; text-align: center; color: var(--muted); margin: 0; }
 .mp-tok { position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; touch-action: none; }
@@ -129,6 +130,7 @@
 .mp-fogl { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
 .mp-fog { position: absolute; background: #000; }
 .mp-box:not(.edit) .mp-fog { box-shadow: 0 0 0 1px #000; }
+.mp-box:not(.edit) .mp-fogl { z-index: auto; }
 .mp-box.edit .mp-fogl { opacity: 0.6; }
 .mp-box.edit .mp-fog { outline: 1px dashed rgba(255, 90, 90, 0.8); outline-offset: -1px; }
 .mp-box.edit.fogprev .mp-fogl { opacity: 1; }
@@ -601,14 +603,15 @@ body.gc-lock { overflow: hidden; }
 
 /* ---- Player reveals ---- */
 .mp-marks, .mp-rvl { position: absolute; inset: 0; pointer-events: none; }
+.mp-rvl { z-index: 8; }
 .mp-mk { position: absolute; display: grid; place-items: center; border: 1px dashed; line-height: 1; }
 .mp-mk.lock { background: rgba(245, 158, 11, 0.28); border-color: #f59e0b; }
 .mp-mk.stop { background: rgba(239, 68, 68, 0.32); border-color: #ef4444; }
 .mp-rv { position: absolute; display: grid; place-items: center; pointer-events: auto; cursor: pointer; color: #fff; line-height: 1; font-weight: 700; text-shadow: 0 0 6px rgba(0, 0, 0, 0.9); }
-.mp-rv.go { background: rgba(190, 205, 220, 0.2); box-shadow: inset 0 0 0 1px rgba(220, 230, 240, 0.55); animation: rvpulse 1.6s ease-in-out infinite; }
-.mp-rv.go:hover { background: rgba(220, 230, 240, 0.35); }
-.mp-rv.lock { background: rgba(0, 0, 0, 0.55); cursor: not-allowed; opacity: 0.9; }
-@keyframes rvpulse { 50% { background: rgba(190, 205, 220, 0.34); } }
+.mp-rv.go { background: rgba(255, 77, 77, 0.22); box-shadow: inset 0 0 0 2px var(--red-hi), 0 0 12px rgba(255, 77, 77, 0.55); animation: rvpulse 1.6s ease-in-out infinite; }
+.mp-rv.go:hover { background: rgba(255, 77, 77, 0.45); }
+.mp-rv.lock { background: rgba(0, 0, 0, 0.6); box-shadow: inset 0 0 0 1px #f59e0b; cursor: not-allowed; opacity: 0.95; }
+@keyframes rvpulse { 50% { background: rgba(255, 77, 77, 0.4); } }
 @media (prefers-reduced-motion: reduce) { .mp-rv.go { animation: none; } }
 .mp-toast { position: absolute; left: 0.5rem; right: 0.5rem; top: 0.5rem; z-index: 25; padding: 0.5rem 0.7rem; background: rgba(5, 4, 4, 0.92); border: 1px solid var(--red); color: var(--fg); font-size: 0.9rem; text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
 .mp-toast.on { opacity: 1; }

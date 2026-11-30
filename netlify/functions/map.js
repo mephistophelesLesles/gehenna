@@ -3,7 +3,7 @@
 // being served to them. Players poll cheaply (just a revision number) and fetch the full map only when it changes.
 const crypto = require('crypto');
 const { getStore, connectLambda } = require('@netlify/blobs');
-const { reply, S, IMG, ID, needUser, parseBody, imageReply } = require('./lib/auth');
+const { reply, S, N, IMG, ID, needUser, parseBody, imageReply } = require('./lib/auth');
 const { view } = require('./lib/registry');
 const RID = /^[a-f0-9-]{8,40}$/i;
 
@@ -67,16 +67,37 @@ const dims = (l) => ({ cols: Math.ceil(100 / l.cell), rows: Math.ceil(56.25 / l.
 // Player reveals: tiles a player opened are kept apart from the headmaster's own hidden list ("fog"), so saving the map can never undo a reveal.
 const hiddenOf = (l) => { const op = new Set(((l.rv && l.rv.opened) || []).map(K)); return (l.fog || []).filter((c) => !op.has(K(c))); };
 function cleanRv(inc, old) {
-  const o = old && old.rv ? old.rv : { on: false, locks: [], stops: [], players: {}, opened: [], log: [] };
+  const o = old && old.rv ? old.rv : { on: false, locks: [], stops: [], players: {}, opened: [], log: [], noauto: [] };
   if (!inc || typeof inc !== 'object') return o;
   const players = {};
   Object.keys(inc.players && typeof inc.players === 'object' ? inc.players : {}).filter((id) => ID.test(id)).slice(0, 200).forEach((id) => {
     const max = num(inc.players[id] && inc.players[id].max, 0, 50, 1), was = o.players[id];
     players[id] = { max, left: was ? Math.min(was.left, max) : max };
+    if (was && was.auto && was.max === max) players[id].auto = true; // still the number their skill gave them
   });
+  // Souls whose skill reveals squares are kept even if this copy of the map was out of date. Only an explicit "skip" switches one off.
+  const noauto = new Set(o.noauto || []);
+  (Array.isArray(inc.skip) ? inc.skip : []).filter((id) => ID.test(String(id))).forEach((id) => noauto.add(String(id)));
+  Object.keys(o.players || {}).forEach((id) => { if (!players[id] && o.players[id].auto && !noauto.has(id)) players[id] = o.players[id]; });
+  Object.keys(players).forEach((id) => { if (!players[id].auto) noauto.delete(id); });
   let opened = o.opened || [];
   if (Array.isArray(inc.rehide)) { const re = new Set(cleanFog(inc.rehide).map(K)); opened = opened.filter((c) => !re.has(K(c))); }
-  return { on: inc.on === true, locks: cleanFog(inc.locks), stops: cleanFog(inc.stops), players, opened, log: o.log || [] };
+  return { on: inc.on === true, locks: cleanFog(inc.locks), stops: cleanFog(inc.stops), players, opened, log: o.log || [], noauto: Array.from(noauto).slice(0, 200) };
+}
+// A soul whose skills reveal map squares gets that many reveals per turn automatically, in every lobby they belong to (including ones they join later).
+// The number is the total of "Reveals map squares" on their skills. The headmaster can still switch one off (skip) or type a different number (then it is manual).
+const skillPower = (c) => Math.min(50, ((c && c.skills) || []).reduce((n, s) => n + N(s && s.mapReveal, 0, 50), 0));
+async function syncSkills(l, only) {
+  const rv = l.rv; if (!rv || !rv.players) return false;
+  const cs = getStore('gehenna-characters'), skip = new Set(rv.noauto || []); let ch = false;
+  for (const id of (only ? [only] : l.members)) {
+    if (skip.has(id) || (rv.players[id] && !rv.players[id].auto)) continue;
+    const c = await cs.get(id, { type: 'json' }).catch(() => null), p = skillPower(c), cur = rv.players[id];
+    if (p > 0 && !cur) { rv.players[id] = { max: p, left: p, auto: true }; ch = true; }
+    else if (p > 0 && cur.max !== p) { cur.left = Math.max(0, Math.min(p, cur.left + p - cur.max)); cur.max = p; ch = true; }
+    else if (p === 0 && cur) { delete rv.players[id]; ch = true; }
+  }
+  return ch;
 }
 function forPlayer(l, uid) {
   const rv = l.rv || { on: false, locks: [], players: {} }, me = rv.on && uid && rv.players[uid] ? { max: rv.players[uid].max, left: rv.players[uid].left } : null;
@@ -136,6 +157,7 @@ exports.handler = async (event) => {
         l.tokens.forEach((t) => { if (!t.img && was[t.id]) t.img = was[t.id]; });
         all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all);
       }
+      if (await syncSkills(l, u.admin ? null : u.id)) { all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all); }
       const image = (await store.get('img/' + l.id)) || '';
       return reply(200, { lobby: Object.assign({}, u.admin ? l : forPlayer(l, u.id), { image }) });
     }
@@ -157,6 +179,7 @@ exports.handler = async (event) => {
       if (!l || !l.members.includes(u.id)) return reply(404, { error: 'You are not in that lobby.' });
       const rv = l.rv, col = b.col, row = b.row;
       if (!rv || !rv.on || l.fogOn === false) return reply(400, { error: 'You cannot reveal squares right now.' });
+      await syncSkills(l, u.id);
       const me = rv.players[u.id];
       if (!me) return reply(403, { error: 'The headmaster has not given you the power to reveal squares.' });
       if (me.left <= 0) return reply(400, { error: 'You have no reveals left this turn.' });
@@ -180,6 +203,8 @@ exports.handler = async (event) => {
       const l = all.find((x) => x.id === String(b.id));
       if (!l) return reply(404, { error: 'No such lobby.' });
       l.rv = l.rv || cleanRv({}, null);
+      const synced = await syncSkills(l);
+      if (synced && b.action !== 'rvturn') { l.rev = Date.now(); all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all); }
       if (b.action === 'rvturn') {
         // New turn: give everyone (or one soul) their reveals back.
         Object.keys(l.rv.players).forEach((id) => { if (!b.user || b.user === id) l.rv.players[id].left = l.rv.players[id].max; });
@@ -192,6 +217,7 @@ exports.handler = async (event) => {
       const old = ID.test(String(inc.id || '')) ? all.find((x) => x.id === inc.id) : null;
       if (!old && all.length >= 20) return reply(400, { error: 'That is enough lobbies (20).' });
       const next = clean(inc, old);
+      await syncSkills(next);
       await attachImages(store, next, old);
       if (typeof inc.image === 'string') {
         if (inc.image === '') await store.delete('img/' + next.id).catch(() => {});

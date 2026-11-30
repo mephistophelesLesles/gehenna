@@ -291,12 +291,14 @@
       ui.img = ui.box.querySelector('.mp-img'); styleImg();
       lob.cells = lob.cells || [];
       ui.paint = h('div', { className: 'mp-paint' }); ui.paint.style.opacity = lob.tileAlpha || 0.4; ui.box.appendChild(ui.paint); ui.tiles = {};
-      ui.grid = h('div', { className: 'mp-grid' }); ui.box.appendChild(ui.grid);
+      ui.grid = h('div', { className: 'mp-grid' });
+      function buildFog() { lob.fog = lob.fog || []; ui.fogl = h('div', { className: 'mp-fogl' }); ui.box.appendChild(ui.fogl); ui.ftiles = {}; lob.fog.forEach(function (c) { if (!isOpened(c[0], c[1])) addFog(c[0], c[1]); }); fogClasses(); }
+      if (isDM()) ui.box.appendChild(ui.grid);
       lob.cells.forEach(function (c) { addTile(c[0], c[1], c[2]); });
       ui.box.classList.toggle('painting', isDM() && paint.on);
+      if (!isDM()) { buildFog(); ui.box.appendChild(ui.grid); } // a soul sees the grid over the dark squares too, so they can count the squares and see which ones they may open
       lob.tokens.forEach(function (t) { ui.box.appendChild(tokenEl(t)); });
-      lob.fog = lob.fog || []; ui.fogl = h('div', { className: 'mp-fogl' }); ui.box.appendChild(ui.fogl); ui.ftiles = {};
-      lob.fog.forEach(function (c) { if (!isOpened(c[0], c[1])) addFog(c[0], c[1]); }); fogClasses();
+      if (isDM()) buildFog();
       ui.mtiles = {}; ui.rtiles = {};
       if (isDM()) {
         ui.marks = h('div', { className: 'mp-marks' }); ui.box.appendChild(ui.marks);
@@ -370,7 +372,7 @@
     }
     function rvBar() {
       if (!ui.rvbar) return; var m = lob && lob.rv && lob.rv.on ? lob.rv.mine : null;
-      ui.rvbar.textContent = m ? (m.left > 0 ? 'You can reveal ' + m.left + ' more square' + (m.left === 1 ? '' : 's') + ' this turn (of ' + m.max + '). Tap an arrow next to the dark area.' : 'You have no reveals left this turn.') : '';
+      ui.rvbar.textContent = m ? (m.left > 0 ? 'You can reveal ' + m.left + ' more square' + (m.left === 1 ? '' : 's') + ' this turn (of ' + m.max + '). The glowing squares next to the dark area can be opened: tap one.' + (lob.rv.locks && lob.rv.locks.length ? ' A \u{1F512} square cannot be revealed.' : '') : 'You have no reveals left this turn.') : '';
     }
     function drawReveal() {
       var rv = lob && lob.rv; ui.rvl = null; rvBar();
@@ -409,7 +411,7 @@
       zm.s = Math.max(1, Math.min(6, zm.s));
       zm.x = Math.min(0, Math.max(W - W * zm.s, zm.x)); zm.y = Math.min(0, Math.max(H - H * zm.s, zm.y));
       ui.zoom.style.transform = 'translate(' + zm.x + 'px,' + zm.y + 'px) scale(' + zm.s + ')';
-      ui.box.classList.toggle('zoomed', zm.s > 1.001);
+      ui.box.classList.toggle('zoomed', zm.s > 1.001); ui.box.style.setProperty('--gl', (1.2 / zm.s) + 'px'); // grid lines keep the same thickness when zoomed in
     }
     function zAt(px, py, s2) { var s = zm.s; s2 = Math.max(1, Math.min(6, s2)); zm.x = px - (px - zm.x) * s2 / s; zm.y = py - (py - zm.y) * s2 / s; zm.s = s2; zApply(); }
     function wrapZoom() {
@@ -514,12 +516,12 @@
       if (!lob) return; lastEdit = Date.now();
       ui.status.textContent = 'Saving…'; clearTimeout(saveT);
       saveT = setTimeout(function () {
-        var l = { id: lob.id, name: lob.name, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
+        var l = { id: lob.id, name: lob.name, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [], skip: lob.rv.skip || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
         if (lob._img) l.image = lob.image;
-        var id = lob.id, rhN = lob.rv && lob.rv.rehide ? lob.rv.rehide.length : 0; lastEdit = Date.now();
+        var id = lob.id, rhN = lob.rv && lob.rv.rehide ? lob.rv.rehide.length : 0, skN = lob.rv && lob.rv.skip ? lob.rv.skip.length : 0; lastEdit = Date.now();
         call('map', { action: 'save', lobby: l }).then(function (r) {
           if (!r.ok) { ui.status.textContent = r.j.error || 'Save failed'; return; }
-          if (lob && lob.id === id) { lob.rev = r.j.lobby.rev; lob._img = false; if (lob.rv && lob.rv.rehide) lob.rv.rehide = lob.rv.rehide.slice(rhN); (r.j.tokens || []).forEach(function (s) { var t = lob.tokens.filter(function (x) { return x.id === s.id; })[0]; if (!t) return; t.src = s.src; delete t.up; if (s.img && t.img !== s.img) { t.img = s.img; var old = ui.box.querySelector('.mp-tok[data-id="' + s.id + '"]'); if (old && !old.matches(':active')) old.replaceWith(tokenEl(t)); } }); }
+          if (lob && lob.id === id) { lob.rev = r.j.lobby.rev; lob._img = false; if (lob.rv && lob.rv.rehide) lob.rv.rehide = lob.rv.rehide.slice(rhN); if (lob.rv && lob.rv.skip) lob.rv.skip = lob.rv.skip.slice(skN); (r.j.tokens || []).forEach(function (s) { var t = lob.tokens.filter(function (x) { return x.id === s.id; })[0]; if (!t) return; t.src = s.src; delete t.up; if (s.img && t.img !== s.img) { t.img = s.img; var old = ui.box.querySelector('.mp-tok[data-id="' + s.id + '"]'); if (old && !old.matches(':active')) old.replaceWith(tokenEl(t)); } }); }
           lobbies = r.j.lobbies; ui.status.textContent = 'Saved.'; drawTabs();
         });
       }, now ? 0 : 500);
@@ -590,10 +592,10 @@
         if (!mem.length) body.appendChild(note('Add souls to this lobby first (Souls in this lobby, below).'));
         mem.forEach(function (id) {
           var p = lob.rv.players[id], cb = h('input', { type: 'checkbox', checked: !!p }), mx = h('input', { type: 'number', min: 1, max: 50, value: p ? p.max : 3, className: 'ni', 'aria-label': 'Reveals per turn' });
-          cb.onchange = function () { if (cb.checked) lob.rv.players[id] = { max: Math.max(1, +mx.value || 3), left: Math.max(1, +mx.value || 3) }; else delete lob.rv.players[id]; save(); ui.rvfill(); };
+          cb.onchange = function () { lob.rv.skip = (lob.rv.skip || []).filter(function (x) { return x !== id; }); if (cb.checked) lob.rv.players[id] = { max: Math.max(1, +mx.value || 3), left: Math.max(1, +mx.value || 3) }; else { delete lob.rv.players[id]; lob.rv.skip.push(id); } save(); ui.rvfill(); };
           mx.oninput = function () { if (lob.rv.players[id]) { lob.rv.players[id].max = Math.max(1, Math.min(50, Math.floor(+mx.value) || 1)); save(); } };
           var rs = h('button', { type: 'button', className: 'link', text: 'Refill' }); rs.onclick = function () { call('map', { action: 'rvturn', id: lob.id, user: id }).then(function (r) { if (r.ok && lob.rv.players[id]) { lob.rv.players[id].left = r.j.players[id].left; ui.rvfill(); } }); };
-          body.appendChild(h('div', { className: 'rv-row' }, [h('label', { className: 'chk' }, [cb, h('span', { text: nameOf(id) })]), p ? h('span', { className: 'rv-n' }, [mx, h('small', { className: 'mono', text: ' per turn · ' + p.left + ' left' }), rs]) : null]));
+          body.appendChild(h('div', { className: 'rv-row' }, [h('label', { className: 'chk' }, [cb, h('span', { text: nameOf(id) })]), p ? h('span', { className: 'rv-n' }, [mx, h('small', { className: 'mono', text: ' per turn · ' + p.left + ' left' + (p.auto ? ' · from a skill' : '') }), rs]) : null]));
         });
         var log = (lob.rv.log || []).slice(-6).reverse();
         if (log.length) { body.appendChild(h('p', { className: 'mono red', text: 'Recent reveals' })); log.forEach(function (e) { body.appendChild(h('p', { className: 'mono' + (e.stop ? ' rv-stop' : ''), text: nameOf(e.by) + ' opened (' + (e.col + 1) + ', ' + (e.row + 1) + ')' + (e.stop ? ' and hit a stop square' : '') })); }); }
@@ -604,6 +606,7 @@
         h('label', { className: 'chk' }, [on, h('span', { text: 'Chosen souls may reveal hidden squares' })]),
         h('div', { className: 'ef' }, [lockB, stopB, eraseB]),
         body, turn,
+        note('A soul whose skill reveals map squares (set in their skills, under Characters) gets those reveals automatically in every lobby they are in, new members included. Untick a name to switch one off, or type a different number to override it.'),
         note('A soul can only open a hidden square that touches one they can already see, so keep a starting area open. Blocked squares show a lock and tell them “This square cannot be revealed.” Stop squares are secret: when a soul opens one, they lose the rest of their reveals for that turn, which is how you say “they ran into an enemy”. Counts are per turn; press New turn when a new round begins.'),
       ]);
     }
