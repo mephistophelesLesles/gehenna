@@ -1,0 +1,20 @@
+/* Gehenna 3D dice: the full-screen throwing table. Colours come from the site variables. */
+.d3 { position: fixed; inset: 0; z-index: 300; display: none; overflow: hidden; overscroll-behavior: contain; background: radial-gradient(60% 52% at 50% 46%, rgba(70, 8, 13, 0.97), rgba(8, 6, 6, 0.985) 78%); color: var(--fg, #f3efec); }
+.d3.on { display: block; }
+.d3 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+.d3.drag canvas { cursor: grabbing; }
+.d3.done canvas { cursor: default; }
+.d3-top { position: absolute; top: max(0.8rem, env(safe-area-inset-top, 0px)); left: 0; right: 0; display: grid; justify-items: center; gap: 0.3rem; padding: 0 4.5rem; pointer-events: none; text-align: center; }
+.d3-hint { margin: 0; font-family: var(--f-mono, ui-monospace, monospace); font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted, #b3a5a3); }
+.d3-hint b { color: var(--red-hi, #ff4d4d); font-weight: 500; }
+.d3.rolling .d3-hint, .d3.done .d3-hint { visibility: hidden; }
+.d3-x { position: absolute; top: max(0.7rem, env(safe-area-inset-top, 0px)); right: max(0.7rem, env(safe-area-inset-right, 0px)); font-family: var(--f-mono, ui-monospace, monospace); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted, #b3a5a3); background: rgba(10, 8, 8, 0.7); border: 1px solid var(--line, #3a2727); border-radius: 0; padding: 0.5rem 0.8rem; cursor: pointer; }
+.d3-x:hover { color: var(--fg, #f3efec); border-color: var(--red, #e3151f); }
+.d3-bottom { position: absolute; left: 0; right: 0; bottom: max(1.1rem, env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; gap: 0.8rem; padding: 0 1rem; pointer-events: none; }
+.d3-cap { margin: 0; min-height: 1.4em; text-align: center; font-size: 1rem; color: var(--fg, #f3efec); }
+.d3-go { pointer-events: auto; font-family: var(--f-mono, ui-monospace, monospace); font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; padding: 0.75rem 1.3rem; border-radius: 0; cursor: pointer; background: transparent; color: var(--fg, #f3efec); border: 1px solid var(--fg, #f3efec); }
+.d3-go:hover { background: var(--red, #e3151f); border-color: var(--red, #e3151f); color: #fff; }
+.d3.rolling .d3-go, .d3.done .d3-go { display: none; }
+.d3 :focus-visible { outline: 2px solid var(--red-hi, #ff4d4d); outline-offset: 3px; }
+.d3 .nat20 { color: #7dff9a !important; font-weight: 700; }
+.d3 .nat1 { color: var(--red-hi, #ff4d4d) !important; font-weight: 700; }

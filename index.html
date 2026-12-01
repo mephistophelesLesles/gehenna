@@ -511,6 +511,7 @@
 </style>
 <link rel="stylesheet" href="hub.css">
 <link rel="stylesheet" href="vn.css">
+<link rel="stylesheet" href="dice3d.css">
 
 
 
@@ -1851,6 +1852,8 @@
   var stage = null, stT = null;
   // Full-screen tumbling dice that settle on the rolled numbers.
   function tumble(r, label, cb) {
+    // d4, d6, d8, d10, d12 and d20 get the 3D die the player can throw (dice3d.js). The number was already rolled above; the throw only plays it back.
+    if (window.GEH_Dice3D && window.GEH_Dice3D.roll(r, label, cb)) return;
     if (!stage) { stage = h('div', { className: 'stage', hidden: true }); stage.onclick = function () { stage.hidden = true; }; document.body.appendChild(stage); }
     clearTimeout(stT); stage.textContent = ''; stage.hidden = false;
     var row = h('div', { className: 'dice-row' }), cap = h('p', { className: 'mono cap', text: label }), d = Math.max(1, r.d);
@@ -2448,4 +2451,5 @@
 </script>
 <script src="hub.js"></script>
 <script src="vn.js"></script>
+<script src="dice3d.js"></script>
 </body></html>
