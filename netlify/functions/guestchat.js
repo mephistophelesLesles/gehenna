@@ -38,10 +38,14 @@ exports.handler = async (event) => {
     }
 
     // Reading: the last 60 messages, or only the new ones after a key.
-    let keys = (await store.list({ prefix: 'm/ooc/' })).blobs.map((x) => x.key).sort();
-    keys = b.after ? keys.filter((k) => k > String(b.after)) : keys.slice(-60);
+    // A refresh only lists this month's messages (and the month of the last one the page has), not the whole room.
+    let keys;
+    if (b.after && String(b.after).startsWith('m/ooc/')) {
+      const months = [...new Set([String(b.after).split('/')[2], ymOf()])];
+      keys = (await Promise.all(months.map((m) => store.list({ prefix: 'm/ooc/' + m + '/' })))).flatMap((r) => r.blobs.map((x) => x.key)).sort().filter((k) => k > String(b.after));
+    } else keys = (await store.list({ prefix: 'm/ooc/' })).blobs.map((x) => x.key).sort().slice(-60);
     const raw = (await Promise.all(keys.map((k) => store.get(k, { type: 'json' }).then((m) => m && Object.assign(m, { k })).catch(() => null)))).filter(Boolean);
-    const prof = await jget(store, 'hm-profile'), names = {};
+    const prof = raw.some((m) => m.from === 'hm') ? await jget(store, 'hm-profile') : null, names = {};
     for (const id of [...new Set(raw.map((m) => m.from).filter((f) => ID.test(String(f))))]) { const c = await jget(cstore, id); names[id] = c && c.name ? first(c.name) : '?'; }
     const msgs = raw.map((m) => {
       const from = String(m.from || '');

@@ -2470,7 +2470,7 @@
 // Guest chat: read and write in the OOC room without logging in, shown the same way as the players' chat. Talks to /.netlify/functions/guestchat.
 (function () {
   var FN = '/.netlify/functions/', $ = function (id) { return document.getElementById(id); };
-  var box = $('gc'), log = $('gc-log'), err = $('gc-err'), nick = $('gc-nick'), inp = $('gc-in'), go = $('gc-go'), timer = null, last = '', seen = {};
+  var box = $('gc'), log = $('gc-log'), err = $('gc-err'), nick = $('gc-nick'), inp = $('gc-in'), go = $('gc-go'), timer = null, last = '', seen = {}, pend = [], pulling = false, pullAt = 0;
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var gid = store.get('gehenna-gid');
   if (!/^[a-f0-9]{12}$/.test(gid || '')) { var a = new Uint8Array(6); crypto.getRandomValues(a); gid = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); store.set('gehenna-gid', gid); }
@@ -2513,9 +2513,12 @@
     row.appendChild(lead); row.appendChild(cont); log.appendChild(row);
   }
   function setOn(on) { inp.disabled = nick.disabled = go.disabled = !on; }
-  function reset() { log.textContent = ''; seen = {}; last = ''; }
+  function reset() { log.textContent = ''; seen = {}; last = ''; pend = []; }
   function pull(first) {
+    if (!first && pulling && Date.now() - pullAt < 8000) return; // one refresh at a time
+    pulling = true; pullAt = Date.now();
     post(last ? { action: 'list', after: last } : { action: 'list' }).then(function (r) {
+      pulling = false;
       if (!r.ok) { if (first) err.textContent = r.j.error || 'Could not load the chat.'; return; }
       var j = r.j;
       if (j.on === false) { reset(); err.textContent = 'The headmaster has closed the guest chat for now.'; setOn(false); return; }
@@ -2524,21 +2527,36 @@
       if (gone.length) Array.prototype.forEach.call(log.querySelectorAll('.cht-msg[data-k]'), function (n) { if (gone.indexOf(n.getAttribute('data-k')) >= 0) hit = true; });
       if (hit) { reset(); pull(true); return; } // someone's message was deleted: draw the room again so it stays tidy
       var near = log.scrollHeight - log.scrollTop - log.clientHeight < 120 || first, empty = log.querySelector('.cht-empty');
-      (j.msgs || []).forEach(function (m) { last = m.k; if (!seen[m.k]) { if (empty) { empty.remove(); empty = null; } draw(m); } });
+      (j.msgs || []).forEach(function (m) {
+        last = m.k;
+        if (m.mine) { var pi = -1; pend.forEach(function (p, i) { if (pi < 0 && p.text === m.text) pi = i; }); if (pi >= 0) { pend[pi].row.remove(); pend.splice(pi, 1); } } // the server's copy of a message still showing as Sending
+        if (!seen[m.k]) { if (empty) { empty.remove(); empty = null; } draw(m); } });
       if (!log.children.length) { var e = el('div', 'cht-empty'); e.appendChild(el('b', '', 'Welcome to #ooc!')); e.appendChild(el('p', '', 'No messages yet. Say something.')); log.appendChild(e); }
       if (near) log.scrollTop = log.scrollHeight;
     });
   }
+  // The message appears at once, dimmed with "Sending…", and turns normal when the server has it (or says "Not sent · tap to retry").
   function send() {
     var t = inp.value.trim(); if (!t || inp.disabled) return;
-    var n = nick.value.trim() || 'Guest'; store.set('gehenna-nick', n); err.textContent = ''; go.disabled = true;
-    post({ action: 'send', text: t, nick: n }).then(function (r) {
-      go.disabled = inp.disabled; if (!r.ok) { err.textContent = r.j.error || 'Not sent.'; return; }
-      inp.value = ''; pull(false); inp.focus();
-    });
+    var n = nick.value.trim() || 'Guest'; store.set('gehenna-nick', n); err.textContent = '';
+    inp.value = ''; inp.focus();
+    var empty = log.querySelector('.cht-empty'); if (empty) empty.remove();
+    draw({ k: 'p' + Date.now(), ts: Date.now(), from: 'g:' + gid, name: n, tag: 'Guest', text: t });
+    var row = log.lastElementChild, st = el('small', 'cht-state', 'Sending…'), rec = { row: row, text: t };
+    row.querySelector('.cht-cont').appendChild(st); pend.push(rec); log.scrollTop = log.scrollHeight;
+    function go() {
+      row.classList.remove('failed'); row.classList.add('pending'); st.textContent = 'Sending…';
+      post({ action: 'send', text: t, nick: n }).then(function (r) {
+        if (!r.ok) { row.classList.remove('pending'); row.classList.add('failed'); st.textContent = (r.j.error || 'Not sent') + ' · tap to retry'; row.onclick = function () { row.onclick = null; go(); }; return; }
+        var i = pend.indexOf(rec); if (i >= 0) { pend.splice(i, 1); row.classList.remove('pending'); st.remove(); row.setAttribute('data-k', r.j.k); }
+        seen[r.j.k] = 1; pull(false);
+      });
+    }
+    go();
   }
-  function openG() { box.hidden = false; document.body.style.overflow = 'hidden'; pull(true); clearInterval(timer); timer = setInterval(function () { if (!document.hidden) pull(false); }, 5000); inp.focus(); }
+  function openG() { box.hidden = false; document.body.style.overflow = 'hidden'; pull(true); clearInterval(timer); timer = setInterval(function () { if (!document.hidden) pull(false); }, 2000); inp.focus(); }
   function closeG() { box.hidden = true; document.body.style.overflow = ''; clearInterval(timer); }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !box.hidden) pull(false); });
   $('guest-link').addEventListener('click', function (e) { e.preventDefault(); openG(); });
   $('gc-close').addEventListener('click', closeG); go.addEventListener('click', send);
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });

@@ -1893,7 +1893,7 @@
         if (mod.focusUnread) { mod.focusUnread = false; var u = firstUnread(); if (u) { cur = u; mode = 'chat'; screen = 'conv'; } }
         if (isMobile() && screen === 'list') { mode = 'chat'; syncScreen(); setHead(); drawSide(); }
         else { drawSide(); open(cur); }
-        stop(); timer = setInterval(function () { if (!document.hidden) fetchNew(); }, 2500); mtimer = setInterval(function () { if (!document.hidden) refreshMembers(); }, 12000);
+        stop(); timer = setInterval(function () { if (!document.hidden) fetchNew(); }, 2000); mtimer = setInterval(function () { if (!document.hidden) refreshMembers(); }, 12000);
       });
     }
     function take(j) {

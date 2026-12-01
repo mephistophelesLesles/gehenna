@@ -254,8 +254,11 @@ exports.handler = async (event) => {
     const prefix = 'm/' + rv.ch + '/';
 
     if (b.action === 'history') {
-      let keys = (await store.list({ prefix })).blobs.map((x) => x.key).sort();
-      keys = b.after ? keys.filter((k) => k > String(b.after)) : keys.slice(-60);
+      let keys;
+      if (b.after && String(b.after).startsWith(prefix)) {
+        const months = [...new Set([String(b.after).slice(prefix.length).split('/')[0], ymOf()])];
+        keys = (await Promise.all(months.map((m) => store.list({ prefix: prefix + m + '/' })))).flatMap((r) => r.blobs.map((x) => x.key)).sort().filter((k) => k > String(b.after));
+      } else keys = (await store.list({ prefix })).blobs.map((x) => x.key).sort().slice(-60);
       const msgs = (await Promise.all(keys.map((k) => store.get(k, { type: 'json' }).then((m) => m && Object.assign(m, { k })).catch(() => null)))).filter(Boolean);
       // Opening a conversation clears its unread count (the headmaster only watching a group has none).
       if (rv.inboxKey) {
