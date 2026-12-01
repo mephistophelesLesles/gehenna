@@ -1855,7 +1855,7 @@
   // Rooms (OOC, RP), private messages, group chats and NPC chats.
   modules.chat = (function () {
     var root = $('pane-chat'), ui = {}, built = false, me = null, members = [], byId = {}, contactIds = [], unread = {}, threads = [], groups = [], npcs = [], hiddenIds = [];
-    var cur = { kind: 'ooc' }, mode = 'chat', lastKey = '', timer = null, mtimer = null, recent = [], recentNpc = [], editing = false, seen = {}, pending = [], info = null, mod = null;
+    var guestOn = true, cur = { kind: 'ooc' }, mode = 'chat', lastKey = '', timer = null, mtimer = null, recent = [], recentNpc = [], editing = false, seen = {}, pending = [], info = null, mod = null;
     // On a phone the chat works like Discord: first the list of chats, then one full-screen conversation with a back arrow.
     var screen = 'list', pushed = false, collapsed = {}, lockedAdm = false, MQ = window.matchMedia ? window.matchMedia('(max-width: 52rem)') : null;
     function isDM() { return !!G.creds(); }
@@ -1897,6 +1897,7 @@
       });
     }
     function take(j) {
+      if (j.guestOn !== undefined) { guestOn = j.guestOn !== false; if (ui.gon) setGuestBtn(); }
       me = j.me; members = j.members; contactIds = j.contactIds || []; unread = j.unread || {}; threads = j.threads || []; groups = j.groups || []; npcs = j.npcs || []; hiddenIds = j.hidden || hiddenIds;
       byId = {}; members.forEach(function (m) { byId[m.id] = m; });
       if (info && info.people) Object.keys(info.people).forEach(function (id) { if (!byId[id]) byId[id] = info.people[id]; });
@@ -1926,6 +1927,8 @@
       ui.back = h('button', { type: 'button', className: 'cht-back', 'aria-label': 'Back to the chat list' }); ui.back.innerHTML = ICON_BACK; ui.back.onclick = back;
       ui.gbtn = h('button', { type: 'button', className: 'cht-gbtn', 'aria-label': 'Group settings', title: 'Group settings', hidden: true }); ui.gbtn.innerHTML = ICON_OPTS;
       ui.gbtn.onclick = function () { ui.gset.hidden = !ui.gset.hidden; if (!ui.gset.hidden) drawGset(); };
+      ui.gon = h('button', { type: 'button', className: 'btn sq cht-guest', hidden: true });
+      ui.gon.onclick = function () { ui.gon.disabled = true; call('chat', { action: 'guestset', on: !guestOn }).then(function (r) { ui.gon.disabled = false; if (r.ok) { guestOn = r.j.guestOn !== false; setGuestBtn(); } }); };
       ui.gset = h('div', { className: 'cht-gset', hidden: true });
       ui.in = h('input', { type: 'text', className: 'cht-in', maxLength: 500, placeholder: 'Message', autocomplete: 'off', enterKeyHint: 'send', 'aria-label': 'Message' });
       ui.file = h('input', { type: 'file', accept: 'image/*', hidden: true });
@@ -1942,7 +1945,7 @@
       ui.in.addEventListener('focus', function () { setTimeout(function () { ui.log.scrollTop = ui.log.scrollHeight; }, 250); });
       ui.cmp = h('div', { className: 'cht-compose' }, [ui.attach, h('div', { className: 'cht-field' }, [ui.in]), ui.send, ui.file]);
       ui.wnote = h('p', { className: 'cht-watch', hidden: true, text: 'Read only. You can see this chat, but you are not in it.' });
-      ui.top = h('div', { className: 'cht-top' }, [h('div', { className: 'cht-toprow' }, [ui.back, ui.hico, h('div', { className: 'cht-htext' }, [ui.head, ui.sub]), ui.gbtn]), ui.gset]);
+      ui.top = h('div', { className: 'cht-top' }, [h('div', { className: 'cht-toprow' }, [ui.back, ui.hico, h('div', { className: 'cht-htext' }, [ui.head, ui.sub]), ui.gon, ui.gbtn]), ui.gset]);
       ui.main = h('div', { className: 'cht-main' }, [ui.top, ui.log, h('div', { className: 'cht-bottom' }, [ui.prev, ui.err, ui.cmp, ui.wnote])]);
       ui.wrap = h('div', { className: 'hb-wrap cht' + (screen === 'conv' ? ' show-conv' : '') }, [ui.side, ui.main]);
       root.appendChild(ui.wrap);
@@ -2048,9 +2051,10 @@
       else if (cur.kind === 'npc') { var n = npcById(cur.id); t = isDM() ? (n ? n.name : 'NPC') + ' ↔ ' + nameOf(cur.pid) : (n ? n.name : 'NPC'); ico = avatar(n, 'sm'); if (isDM()) sub = 'You are writing as ' + (n ? n.name : 'the NPC') + '. ' + nameOf(cur.pid) + ' sees you as the NPC.'; }
       ui.head.textContent = t; ui.sub.textContent = sub; ui.sub.hidden = !sub;
       clear(ui.hico); if (ico && mode === 'chat') { ui.hico.appendChild(ico); ui.hico.hidden = false; } else ui.hico.hidden = true;
-      ui.gbtn.hidden = !(mode === 'chat' && cur.kind === 'gc');
+      ui.gbtn.hidden = !(mode === 'chat' && cur.kind === 'gc'); setGuestBtn();
       ui.in.placeholder = cur.kind === 'npc' && isDM() && npcById(cur.id) ? 'Reply as ' + npcById(cur.id).name : cur.kind === 'ooc' ? 'Message #ooc' : cur.kind === 'rp' ? 'Message #rp-chat' : t ? 'Message ' + t : 'Message';
     }
+    function setGuestBtn() { if (!ui.gon) return; ui.gon.hidden = !(isDM() && mode === 'chat' && cur.kind === 'ooc'); ui.gon.textContent = guestOn ? 'Guest chat: on' : 'Guest chat: off'; ui.gon.title = guestOn ? 'Guests can read and write in this room. Click to close it to guests.' : 'Closed to guests. Click to open it again.'; }
     function setCan(can) { ui.cmp.hidden = !can || mode !== 'chat'; ui.prev.hidden = ui.cmp.hidden || !ui.pend; ui.wnote.hidden = can || mode !== 'chat'; }
     function showMode(m) { mode = m; lastKey = ''; seen = {}; pending = []; info = null; clear(ui.log); ui.gset.hidden = true; ui.cmp.hidden = true; ui.prev.hidden = true; ui.wnote.hidden = true; goConv(); setHead(); drawSide(); }
     function open(c) {
@@ -2068,6 +2072,7 @@
         if (j.gc) { info = info || {}; var was = JSON.stringify(groupById(j.gc.id)); info.gc = j.gc; var i = groups.map(function (g) { return g.id; }).indexOf(j.gc.id); if (i >= 0) groups[i] = j.gc; else groups.push(j.gc); setHead(); if (was !== JSON.stringify(j.gc) && !ui.gset.hidden && !ui.gset.contains(document.activeElement)) drawGset(); }
         if (j.npc) { info = info || {}; info.npc = j.npc; setHead(); }
         setCan(j.canSend !== false);
+        if (j.deleted && j.deleted.length && dropDeleted(j.deleted)) { open(cur); return; }
         var msgs = j.msgs || []; if (!msgs.length) { if (first && !ui.log.children.length) ui.log.appendChild(emptyState(j.canSend === false)); }
         else {
           var empty = ui.log.querySelector('.cht-empty'); if (empty) empty.remove();
@@ -2079,7 +2084,7 @@
               var pi = -1; pending.forEach(function (p, n) { if (pi < 0 && p.text === (m.text || '') && !!p.image === !!m.img) pi = n; });
               if (pi >= 0) { pending[pi].el.remove(); pending.splice(pi, 1); }
             }
-            seen[m.k] = 1; msgEl({ from: m.from, p: sender(m.from), text: m.text, img: m.img ? FN + 'chat?mimg=' + encodeURIComponent(m.img) : '', ts: m.ts || Date.now() });
+            seen[m.k] = 1; msgEl({ k: m.k, from: m.from, p: sender(m.from, m), text: m.text, img: m.img ? FN + 'chat?mimg=' + encodeURIComponent(m.img) : '', ts: m.ts || Date.now() });
           });
           if (near) ui.log.scrollTop = ui.log.scrollHeight;
         }
@@ -2092,7 +2097,10 @@
     }
     function isMine(m) { return m.from === me || (cur.kind === 'npc' && isDM() && String(m.from).indexOf('npc:') === 0); }
     // Who a message looks like it is from: a nickname inside a group, the NPC when the headmaster speaks as one.
-    function sender(from) {
+    // Messages other people deleted: take them off the screen (the conversation is then loaded again so the layout stays tidy).
+    function dropDeleted(keys) { var hit = false; Array.prototype.forEach.call(ui.log.querySelectorAll('.cht-msg[data-k]'), function (n) { if (keys.indexOf(n.getAttribute('data-k')) >= 0) hit = true; }); return hit; }
+    function sender(from, m) {
+      if (m && m.nick) return { name: m.nick, avatar: '' }; // a guest
       if (String(from).indexOf('npc:') === 0) return npcById(from.slice(4)) || { name: 'NPC', avatar: '' };
       var p = byId[from] || { name: '?', avatar: '' };
       if (cur.kind === 'gc' && info && info.gc && info.gc.nick && info.gc.nick[from]) return { name: info.gc.nick[from], avatar: p.avatar };
@@ -2109,12 +2117,22 @@
       var grouped = !newDay && prev.classList.contains('cht-msg') && prev.getAttribute('data-from') === String(o.from) && Math.abs(o.ts - Number(prev.getAttribute('data-ts'))) < 300000;
       var name = h('span', { className: 'cht-name', text: o.p.name }); name.style.color = tint(o.from);
       var content = h('div', { className: 'cht-cont' }, [
-        grouped ? null : h('div', { className: 'cht-meta' }, [name, String(o.from).indexOf('npc:') === 0 ? h('span', { className: 'cht-tag mono', text: 'NPC' }) : null, h('time', { className: 'cht-time', text: clock(o.ts) })]),
+        grouped ? null : h('div', { className: 'cht-meta' }, [name, String(o.from).indexOf('npc:') === 0 ? h('span', { className: 'cht-tag mono', text: 'NPC' }) : null, String(o.from).indexOf('g:') === 0 ? h('span', { className: 'cht-tag mono', text: 'Guest' }) : null, h('time', { className: 'cht-time', text: clock(o.ts) })]),
         o.text ? h('p', { className: 'cht-text', text: o.text }) : null,
         o.img ? h('img', { className: 'cht-img', src: o.img, alt: 'Shared image', loading: 'lazy' }) : null,
         o.state || null
       ]);
-      var el = h('div', { className: 'cht-msg' + (grouped ? ' grouped' : '') + (o.pending ? ' pending' : ''), 'data-from': String(o.from), 'data-ts': String(o.ts), 'data-day': dk }, [grouped ? h('span', { className: 'cht-gtime', text: clock(o.ts), 'aria-hidden': 'true' }) : avatar(o.p, 'msg'), content]);
+      var kids = [grouped ? h('span', { className: 'cht-gtime', text: clock(o.ts), 'aria-hidden': 'true' }) : avatar(o.p, 'msg'), content];
+      if (o.k && isDM()) { // the headmaster can delete any message: press once, then confirm
+        var del = h('button', { type: 'button', className: 'cht-del', text: 'Delete', title: 'Delete this message for everyone' }), tm = null;
+        del.onclick = function () {
+          if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Sure?'; tm = setTimeout(function () { del.classList.remove('sure'); del.textContent = 'Delete'; }, 3000); return; }
+          clearTimeout(tm); del.disabled = true;
+          call('chat', { action: 'delmsg', k: o.k }).then(function (r) { if (r.ok) open(cur); else { del.disabled = false; del.textContent = 'Failed'; } });
+        };
+        kids.push(del);
+      }
+      var el = h('div', { className: 'cht-msg' + (grouped ? ' grouped' : '') + (o.pending ? ' pending' : ''), 'data-from': String(o.from), 'data-ts': String(o.ts), 'data-day': dk, 'data-k': o.k || '' }, kids);
       frag.appendChild(el); if (anchor) ui.log.insertBefore(frag, anchor); else ui.log.appendChild(frag);
       return el;
     }

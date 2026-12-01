@@ -526,6 +526,7 @@
   <span class="mono">Gehenna</span>
   <nav aria-label="Sections">
     <a href="#create">Create your soul</a>
+  <a href="#ooc" id="guest-link">OOC chat</a>
   <a href="#login" id="login-link">Login</a></nav>
 </header>
 
@@ -2447,6 +2448,70 @@
     sheetInto: function (c, el) { profile(c, el, true); },
     onSync: null, render: function () { render(); }, setCur: function (id) { cur = id; }, worldList: [], onMode: null,
     dice: { dice: dice, plain: plain, sgn: sgn, tumble: tumble, modOf: modOf, d20: function () { return { weights: D20_WEIGHTS.slice(), total: D20_TOTAL }; } } };
+})();
+</script>
+<div class="gc" id="gc" hidden role="dialog" aria-modal="true" aria-labelledby="gc-title">
+  <div class="gc-box">
+    <div class="gc-bar"><div><p class="mono red">Guest chat</p><h2 id="gc-title">#ooc</h2></div><button type="button" class="btn sq" id="gc-close">Close</button></div>
+    <p class="gc-note">You are here as a guest, so you can only see the OOC room. Nothing said here is in character.</p>
+    <div class="gc-log" id="gc-log" role="log" aria-live="polite"></div>
+    <p class="gc-err mono" id="gc-err" role="status"></p>
+    <div class="gc-send"><input id="gc-nick" maxlength="24" aria-label="Your nickname" placeholder="Nickname" autocomplete="off"><input id="gc-in" maxlength="300" aria-label="Message" placeholder="Message #ooc" autocomplete="off"><button type="button" class="btn primary" id="gc-go">Send</button></div>
+  </div>
+</div>
+<script>
+// Guest chat: read and write in the OOC room without logging in. Talks to /.netlify/functions/guestchat.
+(function () {
+  var FN = '/.netlify/functions/guestchat', $ = function (id) { return document.getElementById(id); };
+  var box = $('gc'), log = $('gc-log'), err = $('gc-err'), nick = $('gc-nick'), inp = $('gc-in'), go = $('gc-go'), timer = null, last = '', seen = {};
+  var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  var gid = store.get('gehenna-gid');
+  if (!/^[a-f0-9]{12}$/.test(gid || '')) { var a = new Uint8Array(6); crypto.getRandomValues(a); gid = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); store.set('gehenna-gid', gid); }
+  nick.value = store.get('gehenna-nick') || 'Guest' + Math.floor(1000 + Math.random() * 9000);
+  function post(body) {
+    body.gid = gid;
+    return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+      .catch(function () { return { ok: false, j: { error: 'Could not reach the server.' } }; });
+  }
+  function el(t, c, txt) { var e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; }
+  function clock(ts) { return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function draw(m) {
+    seen[m.k] = 1;
+    var row = el('div', 'gc-msg' + (m.mine ? ' mine' : '')), head = el('div', 'gc-meta'); row.setAttribute('data-k', m.k);
+    head.appendChild(el('b', '', m.name)); if (m.tag) head.appendChild(el('span', 'gc-tag mono', m.tag)); head.appendChild(el('time', '', clock(m.ts)));
+    row.appendChild(head); row.appendChild(el('p', '', m.text)); log.appendChild(row);
+  }
+  function setOn(on) { inp.disabled = nick.disabled = go.disabled = !on; }
+  function pull(first) {
+    post(last ? { action: 'list', after: last } : { action: 'list' }).then(function (r) {
+      if (!r.ok) { if (first) err.textContent = r.j.error || 'Could not load the chat.'; return; }
+      var j = r.j;
+      if (j.on === false) { log.textContent = ''; seen = {}; last = ''; err.textContent = 'The headmaster has closed the guest chat for now.'; setOn(false); return; }
+      if (inp.disabled) { setOn(true); err.textContent = ''; }
+      var gone = j.deleted || [];
+      if (gone.length) Array.prototype.forEach.call(log.querySelectorAll('[data-k]'), function (n) { if (gone.indexOf(n.getAttribute('data-k')) >= 0) n.remove(); });
+      var near = log.scrollHeight - log.scrollTop - log.clientHeight < 120 || first, empty = log.querySelector('.gc-empty');
+      (j.msgs || []).forEach(function (m) { last = m.k; if (!seen[m.k]) { if (empty) { empty.remove(); empty = null; } draw(m); } });
+      if (!log.children.length) log.appendChild(el('p', 'gc-empty', 'No messages yet. Say something.'));
+      if (near) log.scrollTop = log.scrollHeight;
+    });
+  }
+  function send() {
+    var t = inp.value.trim(); if (!t) return;
+    var n = nick.value.trim() || 'Guest'; store.set('gehenna-nick', n); err.textContent = ''; go.disabled = true;
+    post({ action: 'send', text: t, nick: n }).then(function (r) {
+      go.disabled = inp.disabled; if (!r.ok) { err.textContent = r.j.error || 'Not sent.'; return; }
+      inp.value = ''; pull(false); inp.focus();
+    });
+  }
+  function openG() { box.hidden = false; document.body.style.overflow = 'hidden'; pull(true); clearInterval(timer); timer = setInterval(function () { if (!document.hidden) pull(false); }, 5000); inp.focus(); }
+  function closeG() { box.hidden = true; document.body.style.overflow = ''; clearInterval(timer); }
+  $('guest-link').addEventListener('click', function (e) { e.preventDefault(); openG(); });
+  $('gc-close').addEventListener('click', closeG); go.addEventListener('click', send);
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+  box.addEventListener('click', function (e) { if (e.target === box) closeG(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden) closeG(); });
 })();
 </script>
 <script src="hub.js"></script>

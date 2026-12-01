@@ -508,6 +508,24 @@ body.gc-lock { overflow: hidden; }
 .cht-htext { flex: 1; min-width: 0; display: grid; }
 .cht-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 1.1rem var(--f-body); letter-spacing: 0; text-transform: none; }
 .cht-sub { margin: 0; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
+.cht-del { position: absolute; top: 0.1rem; right: 1rem; display: none; padding: 0.15rem 0.5rem; background: #1a0f10; color: var(--red-hi); border: 1px solid var(--red); font: inherit; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
+.cht-msg:hover .cht-del, .cht-del:focus-visible, .cht-del.sure { display: block; } .cht-del.sure { background: var(--red); color: #fff; }
+@media (hover: none) { .cht-del { display: block; opacity: 0.8; } }
+.cht-guest { flex: none; margin-left: auto; margin-right: 0.4rem; } .cht-guest[hidden] { display: none; }
+/* Guest chat: the public OOC window for people who are not logged in */
+.gc { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 0.8rem; background: rgba(5, 4, 4, 0.82); }
+.gc[hidden] { display: none; }
+.gc-box { width: min(42rem, 100%); max-height: min(44rem, 100%); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; gap: 0.7rem; padding: 1rem; background: var(--bg); border: 1px solid var(--line); border-top: 3px solid var(--red); }
+.gc-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; } .gc-bar h2 { font-size: 1.8rem; margin: 0; }
+.gc-note { margin: 0; color: var(--muted); font-size: 0.92rem; }
+.gc-log { overflow-y: auto; min-height: 12rem; display: grid; align-content: start; gap: 0.6rem; padding: 0.7rem; background: #0b0808; border: 1px solid var(--line); }
+.gc-msg { display: grid; gap: 0.1rem; } .gc-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .gc-msg.mine b { color: var(--red-hi); }
+.gc-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; } .gc-meta time { color: var(--muted); font-size: 0.75rem; }
+.gc-tag { font-size: 0.62rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); padding: 0.05rem 0.35rem; }
+.gc-empty { color: var(--muted); margin: 0; }
+.gc-err { margin: 0; min-height: 1.2em; color: var(--red-hi); }
+.gc-send { display: flex; gap: 0.5rem; flex-wrap: wrap; } .gc-send input { background: var(--bg); color: var(--fg); border: 1px solid var(--line); padding: 0.6rem 0.7rem; font: inherit; border-radius: 0; min-width: 0; }
+#gc-nick { flex: 0 1 9rem; } #gc-in { flex: 1 1 12rem; }
 .cht-gbtn { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; background: none; border: 0; border-radius: 50%; color: var(--muted); cursor: pointer; } .cht-gbtn:hover { color: var(--fg); background: #261b1b; }
 .cht-log { display: block; overflow-y: auto; overscroll-behavior: contain; padding: 0.4rem 0 0.6rem; }
 .cht-log > :not(.cht-msg):not(.cht-day):not(.cht-empty) { margin-left: 1rem; margin-right: 1rem; }

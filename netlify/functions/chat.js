@@ -9,19 +9,18 @@
 //  - NPC chats: the headmaster makes an NPC contactable (for everyone or chosen players). The player writes to the NPC,
 //    the headmaster answers as that NPC.
 //  - Hidden players: the headmaster can hide a player from everyone else's contacts (e.g. not in the story yet).
+//  - Guests (no login) can use the OOC room through guestchat.js. The headmaster can close that (guestset) and delete any message (delmsg).
 //  Chat logs are deleted at the start of every month.
 const crypto = require('crypto');
 const { getStore, connectLambda } = require('@netlify/blobs');
 const { reply, S, IMG, imgOk, ID, needUser, parseBody, imageReply } = require('./lib/auth');
 
-const ymOf = (d) => (d || new Date()).toISOString().slice(0, 7);
+const { ymOf, pad, jget, monthlyCleanup } = require('./lib/chatlib');
 // Players appear by their first name only. The headmaster's display name is whatever she typed.
 const first = (n) => String(n || '').trim().split(/\s+/)[0].slice(0, 30) || '?';
 const display = (n) => String(n || '').trim().slice(0, 30) || 'Headmaster';
-const pad = (n) => String(n).padStart(13, '0');
 const GID = /^[a-f0-9]{12}$/;
 const NID = /^[a-f0-9-]{8,40}$/i;
-const jget = (store, key) => store.get(key, { type: 'json' }).catch(() => null);
 
 async function characters(cstore) {
   const { blobs } = await cstore.list();
@@ -29,22 +28,6 @@ async function characters(cstore) {
   return all.filter((c) => c && c.id && c.name);
 }
 async function profile(store) { return (await jget(store, 'hm-profile')) || { name: 'Headmaster', image: '', at: 0 }; }
-
-// Once a month, drop everything written in earlier months.
-async function monthlyCleanup(store) {
-  const ym = ymOf();
-  const meta = await jget(store, 'meta');
-  if (meta && meta.ym === ym) return;
-  for (const prefix of ['m/', 'i/']) {
-    const { blobs } = await store.list({ prefix });
-    await Promise.all(blobs.filter((b) => {
-      const seg = b.key.split('/');
-      const month = prefix === 'm/' ? seg[2] : seg[1];
-      return month && month < ym;
-    }).map((b) => store.delete(b.key).catch(() => {})));
-  }
-  await store.setJSON('meta', { ym });
-}
 
 // ---- the ping: unread counts per conversation, plus a flag the person can switch off with the X ----
 // inbox = { <conversation key>: count, _off: true }.  Keys: <person id> (private), gc:<gid>, npc:<npcId> (player side), npc:<npcId>:<playerId> (headmaster side).
@@ -174,7 +157,7 @@ exports.handler = async (event) => {
       const extra = {};
       const missing = [...new Set([].concat(...groups.map((g) => g.members)))].filter((m) => !list.some((x) => x.id === m));
       (await Promise.all(missing.map((m) => cardOf(m)))).forEach((cd) => { extra[cd.id] = cd; });
-      return reply(200, { me: u.id, admin: u.admin, members: list.concat(Object.values(extra)), contactIds: list.map((x) => x.id), unread: counts(inbox), ping: pingOn(inbox), n: total(inbox), threads: th, groups, npcs: npcList, hidden: u.admin ? [...hidden] : undefined });
+      return reply(200, { me: u.id, admin: u.admin, members: list.concat(Object.values(extra)), contactIds: list.map((x) => x.id), unread: counts(inbox), ping: pingOn(inbox), n: total(inbox), guestOn: u.admin ? ((await jget(store, 'guest')) || {}).on !== false : undefined, threads: th, groups, npcs: npcList, hidden: u.admin ? [...hidden] : undefined });
     }
     if (b.action === 'setprofile') {
       if (!u.admin) return reply(403, { error: 'Only the headmaster can edit her profile.' });
@@ -247,6 +230,24 @@ exports.handler = async (event) => {
       return reply(200, { ok: true, gc: gcView(g, false) });
     }
 
+    if (b.action === 'delmsg') { // headmaster: remove one message (and its picture) from any conversation
+      if (!u.admin) return reply(403, { error: 'Only the headmaster can delete messages.' });
+      const k = String(b.k || '');
+      if (!/^m\/[A-Za-z0-9_:-]{2,120}\/\d{4}-\d{2}\/\d{13}-[a-f0-9]{16}$/.test(k)) return reply(400, { error: 'Bad message.' });
+      const m = await jget(store, k), ch = k.split('/')[1];
+      if (m && m.img) await store.delete('i/' + m.img.replace('_', '/')).catch(() => {});
+      await store.delete(k).catch(() => {});
+      // Other people's open chat windows hear about it through this short list.
+      const gone = ((await jget(store, 'del/' + ch)) || []).concat(k).slice(-200);
+      await store.setJSON('del/' + ch, gone);
+      return reply(200, { ok: true });
+    }
+    if (b.action === 'guestset') {
+      if (!u.admin) return reply(403, { error: 'Only the headmaster can do that.' });
+      await store.setJSON('guest', { on: b.on !== false });
+      return reply(200, { ok: true, guestOn: b.on !== false });
+    }
+
     // ---------- reading and writing a conversation ----------
     const rv = await resolve();
     if (rv.err) return reply(400, { error: rv.err });
@@ -262,6 +263,7 @@ exports.handler = async (event) => {
         if (inbox[rv.inboxKey]) { delete inbox[rv.inboxKey]; await store.setJSON('in/' + u.id, inbox); }
       }
       const out = { msgs, canSend: rv.canSend };
+      if (b.after) out.deleted = (await jget(store, 'del/' + rv.ch)) || [];
       if (rv.kind === 'gc') {
         out.gc = gcView(rv.g, rv.role === 'watch');
         if (!b.after) { // names and pictures of everyone in the group, once, when it is opened
