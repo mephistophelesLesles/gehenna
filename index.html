@@ -2450,19 +2450,26 @@
     dice: { dice: dice, plain: plain, sgn: sgn, tumble: tumble, modOf: modOf, d20: function () { return { weights: D20_WEIGHTS.slice(), total: D20_TOTAL }; } } };
 })();
 </script>
-<div class="gc" id="gc" hidden role="dialog" aria-modal="true" aria-labelledby="gc-title">
-  <div class="gc-box">
-    <div class="gc-bar"><div><p class="mono red">Guest chat</p><h2 id="gc-title">#ooc</h2></div><button type="button" class="btn sq" id="gc-close">Close</button></div>
-    <p class="gc-note">You are here as a guest, so you can only see the OOC room. Nothing said here is in character.</p>
-    <div class="gc-log" id="gc-log" role="log" aria-live="polite"></div>
-    <p class="gc-err mono" id="gc-err" role="status"></p>
-    <div class="gc-send"><input id="gc-nick" maxlength="24" aria-label="Your nickname" placeholder="Nickname" autocomplete="off"><input id="gc-in" maxlength="300" aria-label="Message" placeholder="Message #ooc" autocomplete="off"><button type="button" class="btn primary" id="gc-go">Send</button></div>
+<div class="gc" id="gc" hidden role="dialog" aria-modal="true" aria-label="Guest chat, OOC room">
+  <div class="cht-main gc-main">
+    <div class="cht-top"><div class="cht-toprow">
+      <span class="cht-ico hash" aria-hidden="true">#</span>
+      <div class="cht-htext"><p class="cht-title">OOC</p><p class="cht-sub">You are here as a guest, so you can only see the OOC room.</p></div>
+      <label class="gc-nick"><span>Chatting as</span><input id="gc-nick" maxlength="24" aria-label="Your nickname" placeholder="Nickname" autocomplete="off"></label>
+      <button type="button" class="btn sq" id="gc-close">Close</button>
+    </div></div>
+    <div class="cht-log" id="gc-log" role="log" aria-live="polite"></div>
+    <div class="cht-bottom">
+      <p class="mono hb-note cht-err" id="gc-err" role="status"></p>
+      <div class="cht-compose"><div class="cht-field"><input class="cht-in" type="text" id="gc-in" maxlength="300" aria-label="Message" placeholder="Message #ooc" autocomplete="off"></div>
+        <button type="button" class="cht-sendbtn" id="gc-go" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4l17.4-8.2a.4.4 0 0 0 0-.7L3.4 3.6a.4.4 0 0 0-.6.5l2.2 6.9 8.7 1-8.7 1-2.2 6.9a.4.4 0 0 0 .6.5z" fill="currentColor"/></svg></button></div>
+    </div>
   </div>
 </div>
 <script>
-// Guest chat: read and write in the OOC room without logging in. Talks to /.netlify/functions/guestchat.
+// Guest chat: read and write in the OOC room without logging in, shown the same way as the players' chat. Talks to /.netlify/functions/guestchat.
 (function () {
-  var FN = '/.netlify/functions/guestchat', $ = function (id) { return document.getElementById(id); };
+  var FN = '/.netlify/functions/', $ = function (id) { return document.getElementById(id); };
   var box = $('gc'), log = $('gc-log'), err = $('gc-err'), nick = $('gc-nick'), inp = $('gc-in'), go = $('gc-go'), timer = null, last = '', seen = {};
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var gid = store.get('gehenna-gid');
@@ -2470,35 +2477,60 @@
   nick.value = store.get('gehenna-nick') || 'Guest' + Math.floor(1000 + Math.random() * 9000);
   function post(body) {
     body.gid = gid;
-    return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    return fetch(FN + 'guestchat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
       .catch(function () { return { ok: false, j: { error: 'Could not reach the server.' } }; });
   }
   function el(t, c, txt) { var e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; }
+  // Same name colours, pictures, day dividers and grouping as the players' chat.
+  function tint(id) { var n = 0, s = String(id); for (var i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 360; return 'hsl(' + n + ', 64%, 74%)'; }
+  function avatarUrl(from) { from = String(from); return from.indexOf('g:') === 0 ? '' : FN + 'chat?avatar=' + encodeURIComponent(from); }
+  function thumb(url, letter) {
+    var d = el('div', 'hb-thumb av msg');
+    if (url) { var i = el('img'); i.src = url; i.alt = ''; i.loading = 'lazy'; i.onerror = function () { i.remove(); d.textContent = letter; }; d.appendChild(i); } else d.textContent = letter;
+    return d;
+  }
+  function dayKey(ts) { var d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
+  function dayLabel(ts) { if (dayKey(ts) === dayKey(Date.now())) return 'Today'; if (dayKey(ts) === dayKey(Date.now() - 864e5)) return 'Yesterday'; return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }); }
   function clock(ts) { return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
   function draw(m) {
     seen[m.k] = 1;
-    var row = el('div', 'gc-msg' + (m.mine ? ' mine' : '')), head = el('div', 'gc-meta'); row.setAttribute('data-k', m.k);
-    head.appendChild(el('b', '', m.name)); if (m.tag) head.appendChild(el('span', 'gc-tag mono', m.tag)); head.appendChild(el('time', '', clock(m.ts)));
-    row.appendChild(head); row.appendChild(el('p', '', m.text)); log.appendChild(row);
+    var prev = log.lastElementChild, dk = dayKey(m.ts), newDay = !prev || prev.getAttribute('data-day') !== dk;
+    var grouped = !newDay && prev.classList.contains('cht-msg') && prev.getAttribute('data-from') === String(m.from) && Math.abs(m.ts - Number(prev.getAttribute('data-ts'))) < 300000;
+    if (newDay) { var d = el('div', 'cht-day'); d.setAttribute('data-day', dk); d.setAttribute('role', 'separator'); d.appendChild(el('span', '', dayLabel(m.ts))); log.appendChild(d); }
+    var cont = el('div', 'cht-cont');
+    if (!grouped) {
+      var name = el('span', 'cht-name', m.name), meta = el('div', 'cht-meta'); name.style.color = tint(m.from); meta.appendChild(name);
+      if (m.tag === 'Guest') meta.appendChild(el('span', 'cht-tag mono', 'Guest'));
+      meta.appendChild(el('time', 'cht-time', clock(m.ts))); cont.appendChild(meta);
+    }
+    if (m.text) cont.appendChild(el('p', 'cht-text', m.text));
+    if (m.img) { var im = el('img', 'cht-img'); im.src = FN + 'chat?mimg=' + encodeURIComponent(m.img); im.alt = 'Shared image'; im.loading = 'lazy'; cont.appendChild(im); }
+    var row = el('div', 'cht-msg' + (grouped ? ' grouped' : ''));
+    row.setAttribute('data-from', String(m.from)); row.setAttribute('data-ts', String(m.ts)); row.setAttribute('data-day', dk); row.setAttribute('data-k', m.k);
+    var lead = grouped ? el('span', 'cht-gtime', clock(m.ts)) : thumb(avatarUrl(m.from), String(m.name || '?').charAt(0).toUpperCase());
+    if (grouped) lead.setAttribute('aria-hidden', 'true');
+    row.appendChild(lead); row.appendChild(cont); log.appendChild(row);
   }
   function setOn(on) { inp.disabled = nick.disabled = go.disabled = !on; }
+  function reset() { log.textContent = ''; seen = {}; last = ''; }
   function pull(first) {
     post(last ? { action: 'list', after: last } : { action: 'list' }).then(function (r) {
       if (!r.ok) { if (first) err.textContent = r.j.error || 'Could not load the chat.'; return; }
       var j = r.j;
-      if (j.on === false) { log.textContent = ''; seen = {}; last = ''; err.textContent = 'The headmaster has closed the guest chat for now.'; setOn(false); return; }
+      if (j.on === false) { reset(); err.textContent = 'The headmaster has closed the guest chat for now.'; setOn(false); return; }
       if (inp.disabled) { setOn(true); err.textContent = ''; }
-      var gone = j.deleted || [];
-      if (gone.length) Array.prototype.forEach.call(log.querySelectorAll('[data-k]'), function (n) { if (gone.indexOf(n.getAttribute('data-k')) >= 0) n.remove(); });
-      var near = log.scrollHeight - log.scrollTop - log.clientHeight < 120 || first, empty = log.querySelector('.gc-empty');
+      var gone = j.deleted || [], hit = false;
+      if (gone.length) Array.prototype.forEach.call(log.querySelectorAll('.cht-msg[data-k]'), function (n) { if (gone.indexOf(n.getAttribute('data-k')) >= 0) hit = true; });
+      if (hit) { reset(); pull(true); return; } // someone's message was deleted: draw the room again so it stays tidy
+      var near = log.scrollHeight - log.scrollTop - log.clientHeight < 120 || first, empty = log.querySelector('.cht-empty');
       (j.msgs || []).forEach(function (m) { last = m.k; if (!seen[m.k]) { if (empty) { empty.remove(); empty = null; } draw(m); } });
-      if (!log.children.length) log.appendChild(el('p', 'gc-empty', 'No messages yet. Say something.'));
+      if (!log.children.length) { var e = el('div', 'cht-empty'); e.appendChild(el('b', '', 'Welcome to #ooc!')); e.appendChild(el('p', '', 'No messages yet. Say something.')); log.appendChild(e); }
       if (near) log.scrollTop = log.scrollHeight;
     });
   }
   function send() {
-    var t = inp.value.trim(); if (!t) return;
+    var t = inp.value.trim(); if (!t || inp.disabled) return;
     var n = nick.value.trim() || 'Guest'; store.set('gehenna-nick', n); err.textContent = ''; go.disabled = true;
     post({ action: 'send', text: t, nick: n }).then(function (r) {
       go.disabled = inp.disabled; if (!r.ok) { err.textContent = r.j.error || 'Not sent.'; return; }

@@ -46,8 +46,8 @@ exports.handler = async (event) => {
     const msgs = raw.map((m) => {
       const from = String(m.from || '');
       const isG = from.indexOf('g:') === 0;
-      return { k: m.k, ts: m.ts, text: m.text || (m.img ? '[picture]' : ''), name: from === 'hm' ? display(prof && prof.name) : isG ? S(m.nick, 24) || 'Guest' : names[from] || '?', tag: from === 'hm' ? 'Headmaster' : isG ? 'Guest' : '', mine: isG && gid !== '' && from === 'g:' + gid };
-    }).filter((m) => m.text);
+      return { k: m.k, ts: m.ts, from, img: m.img || '', text: m.text || '', name: from === 'hm' ? display(prof && prof.name) : isG ? S(m.nick, 24) || 'Guest' : names[from] || '?', tag: from === 'hm' ? 'Headmaster' : isG ? 'Guest' : '', mine: isG && gid !== '' && from === 'g:' + gid };
+    }).filter((m) => m.text || m.img);
     const deleted = b.after ? ((await jget(store, 'del/ooc')) || []) : [];
     return reply(200, { on: true, msgs, deleted });
   } catch (e) { return reply(502, { error: 'Server error: ' + e.message }); }
