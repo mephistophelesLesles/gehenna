@@ -1,8 +1,15 @@
 // Gehenna 3D dice. Replaces the flat tumbling squares with a real turning die that the player can grab, drag and throw.
 //
-// IMPORTANT: the number is NOT decided by the throw. The site rolls first (the weighted d20 in index.html, the fair dice, the log, everything),
-// and this file only plays it back: the die spins however the player flicked it, then settles with the rolled number facing up.
-// That keeps rolls fair, logged and unchangeable by the player.
+// THE THROW DECIDES THE ROLL. When a player really throws the die (drags it and lets go with a flick), the number comes from HOW they
+// dragged it: the whole path of the finger (every point and its timing), how fast and in which direction it left the hand, where it was
+// let go, and which way the die was turned at that moment, are all stirred together into one number between 0 and 1 per die. The site then
+// turns that number into a face with the same weights as before (so the d20 stays kind: 10-15 a bit more often, 1 and 20 rare).
+//   - A slightly different throw gives a completely different face, and the die also starts turned a different way every time, so nobody can aim for a number
+//     or repeat a lucky throw.
+//   - A tap, a lazy drop, and the "Roll for me" button have no real throw to read, so they keep the number the site already rolled.
+//   - Reduced-motion users get the number the site already rolled.
+// The site hands this file a roll object r. If r.redo exists, a real throw calls r.redo(us) with one number per die, and r (vals, txt, cls)
+// is updated in place before the die starts to spin, so the caption, the log and the history all show the thrown result.
 //
 // Handles d4, d6, d8, d10, d12 and d20 (up to 12 dice at once). Anything else (such as d100) returns false from roll()
 // and index.html falls back to its old flat tumble.
@@ -66,6 +73,25 @@
     else { s = Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2; q = [(m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s, (m[1][0] - m[0][1]) / s]; }
     return qnorm(q);
   }
+  /* ---------- Turning a throw into numbers ---------- */
+  // Mix one whole number into a running 32-bit hash (murmur-style), so any change in any input changes everything after it.
+  function mix(hh, x) {
+    hh = Math.imul(hh ^ (Math.round(x) | 0), 0x85ebca6b); hh ^= hh >>> 13; hh = Math.imul(hh, 0xc2b2ae35); hh ^= hh >>> 16;
+    return hh | 0;
+  }
+  // Final scramble, then a number in [0, 1).
+  function toUnit(hh) {
+    hh ^= hh >>> 16; hh = Math.imul(hh, 0x85ebca6b); hh ^= hh >>> 13; hh = Math.imul(hh, 0xc2b2ae35); hh ^= hh >>> 16;
+    return (hh >>> 0) / 4294967296;
+  }
+  // The number for die i: the finger's whole path (already stirred into base), plus where that die was and how it was turned when let go.
+  function dieUnit(base, i, pos, q) {
+    var hh = mix(base, i + 1);
+    hh = mix(hh, pos[0] * 16); hh = mix(hh, pos[1] * 16);
+    for (var k = 0; k < 4; k++) hh = mix(hh, q[k] * 100000);
+    return toUnit(hh);
+  }
+
   function randomQ() { return qnorm([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]); }
 
   /* ---------- The solids ---------- */
@@ -199,7 +225,7 @@
     ui = {};
     ui.root = h('div', 'd3'); ui.root.setAttribute('role', 'dialog'); ui.root.setAttribute('aria-modal', 'true'); ui.root.setAttribute('aria-label', 'Dice roll');
     ui.canvas = h('canvas'); ui.canvas.setAttribute('aria-hidden', 'true');
-    ui.hint = h('p', 'd3-hint'); ui.hint.innerHTML = '<b>Drag</b> the die, then let go to throw it';
+    ui.hint = h('p', 'd3-hint'); ui.hint.innerHTML = '<b>Drag</b> the die and let go to throw it. <b>How you throw</b> decides the roll';
     var top = h('div', 'd3-top'); top.appendChild(ui.hint);
     ui.x = h('button', 'd3-x', 'Close'); ui.x.type = 'button';
     ui.cap = h('p', 'mono d3-cap'); ui.cap.setAttribute('role', 'status'); ui.cap.setAttribute('aria-live', 'polite');
@@ -280,13 +306,16 @@
     e.preventDefault();
     try { ui.canvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     S.state = 'drag'; ui.root.classList.add('drag');
-    S.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), s: [{ t: performance.now(), x: e.clientX, y: e.clientY }] };
+    var t0 = performance.now(), hh = mix(mix(mix(0x9e3779b9, e.clientX * 16), e.clientY * 16), 1);
+    S.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: t0, hh: hh, n: 0, s: [{ t: t0, x: e.clientX, y: e.clientY }] };
   }
   function move(e) {
     if (!S || S.state !== 'drag' || e.pointerId !== S.drag.id) return;
     var dx = e.clientX - S.drag.x, dy = e.clientY - S.drag.y, now = performance.now();
     S.drag.x = e.clientX; S.drag.y = e.clientY;
     S.drag.s.push({ t: now, x: e.clientX, y: e.clientY }); if (S.drag.s.length > 8) S.drag.s.shift();
+    // The whole path counts: every point and the moment (in thousandths of a second) the finger was there.
+    S.drag.hh = mix(mix(mix(S.drag.hh, e.clientX * 16), e.clientY * 16), (now - S.drag.t0) * 1000); S.drag.n++;
     S.dice.forEach(function (d) {
       d.pos[0] = clamp(d.pos[0] + dx, S.minX, S.maxX); d.pos[1] = clamp(d.pos[1] + dy, S.minY, S.maxY);
       var dist = Math.sqrt(dx * dx + dy * dy);
@@ -301,15 +330,33 @@
     var dt = Math.max(16, b.t - a.t);
     vx = (b.x - a.x) / dt * 1000; vy = (b.y - a.y) / dt * 1000;
     var moved = Math.hypot(b.x - S.drag.x0, b.y - S.drag.y0), speed = Math.hypot(vx, vy);
-    if (moved < 8 || speed < 380) { // a tap or a lazy drop still rolls
+    var real = true;
+    if (moved < 8 || speed < 380) { // a tap or a lazy drop still rolls, but there is no real throw to read, so it keeps the site's roll
       var ang = speed > 60 ? Math.atan2(vy, vx) : rnd(0, TAU), sp = rnd(1100, 1700);
-      vx = Math.cos(ang) * sp; vy = Math.sin(ang) * sp;
+      vx = Math.cos(ang) * sp; vy = Math.sin(ang) * sp; real = false;
     }
-    throwDice(vx, vy);
+    // Stir the way it left the hand into the path hash: speed and direction, how long it was held, and where it was let go.
+    var base = S.drag.hh;
+    base = mix(base, vx); base = mix(base, vy); base = mix(base, (now - S.drag.t0) * 1000); base = mix(base, S.drag.n);
+    base = mix(base, b.x * 16); base = mix(base, b.y * 16);
+    throwDice(vx, vy, real ? base : null);
   }
   function autoThrow() { var ang = rnd(0, TAU), sp = rnd(1300, 2000); throwDice(Math.cos(ang) * sp, Math.sin(ang) * sp); }
 
-  function throwDice(vx, vy) {
+  // A real throw decides the numbers. If anything goes wrong the site's own roll stands, so a roll is never lost.
+  function applyThrow(base) {
+    var r = S.r;
+    if (base == null || typeof r.redo !== 'function') return;
+    try {
+      var us = S.dice.map(function (d, i) { return dieUnit(base, i, d.pos, d.q); });
+      r.redo(us);
+      if (!r.vals || r.vals.length !== S.dice.length) return;
+      S.dice.forEach(function (d, i) { d.val = r.vals[i]; d.qt = faceUp(S.sh.byLabel[d.val] || S.sh.faces[0]); });
+    } catch (e) { /* keep the roll the site already made */ }
+  }
+
+  function throwDice(vx, vy, base) {
+    applyThrow(base);
     var speed = clamp(Math.hypot(vx, vy), 500, 2600);
     var k = speed / Math.max(1, Math.hypot(vx, vy)); vx *= k; vy *= k;
     S.dice.forEach(function (d) {
@@ -391,5 +438,5 @@
     });
   }
 
-  window.GEH_Dice3D = { roll: roll, look: LOOK, _shape: shape, _state: function () { return S; }, _qmat: qmat, _mvec: mvec };
+  window.GEH_Dice3D = { roll: roll, look: LOOK, _mix: mix, _toUnit: toUnit, _dieUnit: dieUnit, _shape: shape, _state: function () { return S; }, _qmat: qmat, _mvec: mvec };
 })();

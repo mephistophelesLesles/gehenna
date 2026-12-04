@@ -1847,13 +1847,26 @@
   var D20_WEIGHTS = [20, 45, 45, 45, 45, 52, 52, 52, 52, 62, 62, 62, 62, 62, 62, 52, 45, 45, 45, 20];
   var D20_TOTAL = D20_WEIGHTS.reduce(function (a, b) { return a + b; }, 0);
   function rnd20() { var r = rnd(D20_TOTAL) - 1, i = 0; while (i < 19 && r >= D20_WEIGHTS[i]) { r -= D20_WEIGHTS[i]; i++; } return i + 1; }
-  function dice(n, d) { var r = []; for (var i = 0; i < n; i++) r.push(d === 20 ? rnd20() : rnd(d)); return r; }
+  // Turns a number u in [0, 1) into a face, using the same weights as above (so the weighted d20 stays weighted whoever supplies u).
+  function fromU(d, u) {
+    if (d === 20) { var r = Math.floor(u * D20_TOTAL), i = 0; while (i < 19 && r >= D20_WEIGHTS[i]) { r -= D20_WEIGHTS[i]; i++; } return i + 1; }
+    return 1 + Math.min(d - 1, Math.floor(u * d));
+  }
+  // dice(n, d) rolls with the secure random numbers. dice(n, d, us) lets the 3D dice supply the numbers instead (from how the player threw the die).
+  function dice(n, d, us) { var r = []; for (var i = 0; i < n; i++) r.push(us ? fromU(d, us[i]) : (d === 20 ? rnd20() : rnd(d))); return r; }
   function sgn(m) { return m ? (m > 0 ? ' + ' : ' - ') + Math.abs(m) : ''; }
-  function plain(n, d, m) { var r = dice(n, d), t = m; r.forEach(function (v) { t += v; }); return { vals: r, d: d, cls: '', txt: '[' + r.join(', ') + ']' + sgn(m) + ' = ' + t }; }
+  // Every roll carries a redo(us) that the 3D die calls when the player really throws it: the throw then decides the numbers and the same
+  // result object is updated in place (vals, txt, cls), so whatever reads it afterwards (caption, log, history) sees the thrown result.
+  function plain(n, d, m) {
+    function make(us) { var r = dice(n, d, us), t = m; r.forEach(function (v) { t += v; }); return { vals: r, d: d, cls: '', txt: '[' + r.join(', ') + ']' + sgn(m) + ' = ' + t }; }
+    var x = make();
+    x.redo = function (us) { var y = make(us); x.vals = y.vals; x.txt = y.txt; x.cls = y.cls; };
+    return x;
+  }
   var stage = null, stT = null;
   // Full-screen tumbling dice that settle on the rolled numbers.
   function tumble(r, label, cb) {
-    // d4, d6, d8, d10, d12 and d20 get the 3D die the player can throw (dice3d.js). The number was already rolled above; the throw only plays it back.
+    // d4, d6, d8, d10, d12 and d20 get the 3D die the player can throw (dice3d.js). A die that is really thrown (a flick, not a tap or the Roll for me button) lets the throw decide the number; see dice3d.js.
     if (window.GEH_Dice3D && window.GEH_Dice3D.roll(r, label, cb)) return;
     if (!stage) { stage = h('div', { className: 'stage', hidden: true }); stage.onclick = function () { stage.hidden = true; }; document.body.appendChild(stage); }
     clearTimeout(stT); stage.textContent = ''; stage.hidden = false;
@@ -1902,8 +1915,14 @@
     keep.hist.forEach(function (x) { hist.appendChild(h('p', { className: 'mono ' + (x[2] || ''), text: x[0] + ': ' + x[1] })); });
     function logRoll(label, line, cls) { keep.hist.unshift([label, line, cls || '']); keep.hist.length = Math.min(keep.hist.length, 8); if (pkey) { var body = JSON.stringify({ key: pkey, action: 'add', label: label, txt: line, cls: cls || '' }); rollQ = rollQ.then(function () { return sendRoll(body).catch(function () { return sendRoll(body); }); }).catch(function () {}); } hist.insertBefore(h('p', { className: 'mono ' + (cls || ''), text: label + ': ' + line }), hist.firstChild); while (hist.children.length > 8) hist.removeChild(hist.lastChild); }
     function d20(m) {
-      var a = dice(1, 20)[0], b = adv.value === 'n' ? null : dice(1, 20)[0], pk = b === null ? a : (adv.value === 'a' ? Math.max(a, b) : Math.min(a, b));
-      return { vals: b === null ? [a] : [a, b], d: 20, txt: (b === null ? '[' + a + ']' : '[' + a + ', ' + b + '] keep ' + pk) + sgn(m) + ' = ' + (pk + m), cls: pk === 20 ? 'nat20' : pk === 1 ? 'nat1' : '' };
+      var mode = adv.value;
+      function make(us) {
+        var a = dice(1, 20, us && [us[0]])[0], b = mode === 'n' ? null : dice(1, 20, us && [us[1]])[0], pk = b === null ? a : (mode === 'a' ? Math.max(a, b) : Math.min(a, b));
+        return { vals: b === null ? [a] : [a, b], d: 20, txt: (b === null ? '[' + a + ']' : '[' + a + ', ' + b + '] keep ' + pk) + sgn(m) + ' = ' + (pk + m), cls: pk === 20 ? 'nat20' : pk === 1 ? 'nat1' : '' };
+      }
+      var x = make();
+      x.redo = function (us) { var y = make(us); x.vals = y.vals; x.txt = y.txt; x.cls = y.cls; };
+      return x;
     }
     w.appendChild(h('div', { className: 'pv-hero' }, [h('div', { className: 'pv-sun', 'aria-hidden': 'true' }), h('div', { className: 'pv-kanji', 'aria-hidden': 'true', text: '魂' }),
       h('div', { className: 'pv-id' }, [h('p', { className: 'mono', text: 'A soul on trial' }), h('h2', { text: c.name }), h('p', { className: 'mono', text: 'Level ' + (c.level || 1) }), c.dates && h('p', { className: 'mono', text: c.dates })])]));
