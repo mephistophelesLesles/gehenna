@@ -644,78 +644,16 @@
         <button type="button" class="btn" id="dice-close">Close the rules</button>
       </div>
       <h2 class="sr-only">Dice System</h2>
-      <div class="dsys" id="dsys" hidden>
+      <div class="dsys" id="dsys">
         <nav class="ds-nav" aria-label="Dice System sections"><div class="ds-tabs" id="ds-tabs"></div></nav>
         <div class="ds-main">
-          <a class="ds-frame empty" id="ds-frame" target="_blank" rel="noopener"><img id="ds-img" alt="" hidden><span id="ds-empty">Nothing here yet.</span></a>
+          <a class="ds-frame empty" id="ds-frame" target="_blank" rel="noopener"><img id="ds-img" alt="" hidden><span id="ds-empty">The headmaster hasn’t added the rules yet.</span></a>
           <div class="ds-pager" id="ds-pager">
             <button type="button" id="ds-prev" aria-label="Previous page">&lt;</button>
             <span id="ds-count" aria-live="polite">Page 1/1</span>
             <button type="button" id="ds-next" aria-label="Next page">&gt;</button>
           </div>
         </div>
-      </div>
-      <div class="rules" id="dice-default">
-        <article class="rule wide">
-          <p class="mono red">The core roll</p>
-          <h3>d20 + modifier</h3>
-          <p>Whenever the outcome is uncertain, the headmaster asks for a roll. You roll one twenty-sided die (<b>d20</b>), add the <b>modifier</b> of the stat being tested, and compare the total to a <b>target number</b> the headmaster sets. Meet it or beat it and you succeed; fall short and you fail.</p>
-          <p class="ex">Example: the headmaster sets the target at 12 and asks for a WIS save. You have WIS 8, so you roll d20 + 8. A 5 on the die makes 13, which succeeds. A 3 makes 11, which fails.</p>
-        </article>
-        <article class="rule">
-          <p class="mono red">Stats</p>
-          <h3>Six stats, six saves</h3>
-          <p>Your stat’s score is also its modifier, so a stat of 8 means +8 on that roll. Stats start from a fixed base and you add 20 points on top, at most 7 into any one stat.</p>
-          <ul>
-            <li><b>STR</b> raw physical power</li>
-            <li><b>DEX</b> reflexes and coordination</li>
-            <li><b>CON</b> endurance and resilience</li>
-            <li><b>INT</b> reasoning and knowledge</li>
-            <li><b>WIS</b> awareness and willpower</li>
-            <li><b>CHA</b> force of personality</li>
-          </ul>
-        </article>
-        <article class="rule">
-          <p class="mono red">Luck, for or against you</p>
-          <h3>Advantage and disadvantage</h3>
-          <p>With <b>advantage</b> you roll two d20 and keep the higher one. With <b>disadvantage</b> you roll two and keep the lower one. Only the die you keep counts, including for a natural 20 or natural 1. The headmaster decides when either applies, and if you have both at once they cancel out.</p>
-        </article>
-        <article class="rule">
-          <p class="mono red">Skills</p>
-          <h3>Damage, healing and shields</h3>
-          <p>Skills roll their own dice, written like <b>2d6+3</b>: roll two six-sided dice, add them up, then add 3. A skill can deal damage, heal, or give a shield. Your basic skill can be used freely. Other skills have a <b>cooldown</b> or limit, and your ultimate has a heavy one. You start with <b>20 HP</b>; at 0, you fall.</p>
-        </article>
-        <article class="rule">
-          <p class="mono red">Fighting</p>
-          <h3>Armor, initiative and turns</h3>
-          <ul>
-            <li><b>Initiative:</b> when a fight starts, everyone rolls d20 + their initiative bonus (usually the DEX modifier). Highest goes first, then down the order.</li>
-            <li><b>Speed:</b> how many feet you can move on your turn.</li>
-            <li><b>Your turn:</b> move up to your speed and use one skill.</li>
-            <li><b>Armor:</b> to hit someone, roll d20 + your modifier. If the total meets or beats their Armor, it hits.</li>
-            <li><b>Damage</b> lowers HP. At 0 HP, you fall.</li>
-          </ul>
-        </article>
-        <article class="rule nat nat20">
-          <p class="mono red">Natural 20</p>
-          <h3>The die shows 20</h3>
-          <p>A <b>natural</b> number is what the die itself shows, before any modifier.</p>
-          <ul>
-            <li><b>Always a success</b>, whatever the target number or Armor was.</li>
-            <li><b>Critical hit:</b> on a skill that deals damage, heals or shields, roll its dice twice and add them together. The flat bonus is added only once.</li>
-            <li>The headmaster may add something extra for a truly spectacular result.</li>
-          </ul>
-        </article>
-        <article class="rule nat nat1">
-          <p class="mono red">Natural 1</p>
-          <h3>The die shows 1</h3>
-          <p>Same idea in reverse: the number on the die, before any modifier.</p>
-          <ul>
-            <li><b>Always a failure</b>, however high your modifier or the target’s Armor is.</li>
-            <li><b>Fumble:</b> the headmaster may add a complication, such as the skill going wrong, a lost turn, or an unwanted attention.</li>
-            <li>A skill used on a natural 1 still goes on cooldown.</li>
-          </ul>
-        </article>
       </div>
       <p class="mono rules-note">Unsure about a ruling? The headmaster has the final word.</p>
     </div>
@@ -1710,11 +1648,11 @@
 </script>
 
 <script>
-// Dice System: categories (tabs) with one picture per page. Falls back to the written rules until the headmaster adds categories.
+// Dice System: categories (tabs) with one picture per page, all added by the headmaster.
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var sec = $('dice'), openBtn = $('open-dice'), closeBtn = $('dice-close'), ds = $('dsys'), tabsEl = $('ds-tabs'), frame = $('ds-frame'), img = $('ds-img'), empty = $('ds-empty'),
-      prev = $('ds-prev'), next = $('ds-next'), count = $('ds-count'), def = $('dice-default');
+      prev = $('ds-prev'), next = $('ds-next'), count = $('ds-count');
   var cats = [], ci = 0, pi = 0;
 
   function drawPage() {
@@ -1728,7 +1666,7 @@
     } else {
       img.hidden = true; img.removeAttribute('src'); frame.removeAttribute('href'); frame.removeAttribute('title'); empty.hidden = false; frame.classList.add('empty');
     }
-    count.textContent = n ? 'Page ' + (pi + 1) + '/' + n : 'No pages yet';
+    count.textContent = n ? 'Page ' + (pi + 1) + '/' + n : '';
     prev.hidden = next.hidden = n < 2;
   }
   function drawTabs() {
@@ -1741,7 +1679,7 @@
     });
   }
   function flip(d) { var n = cats[ci] ? cats[ci].pages.length : 0; if (n < 2) return; pi = (pi + d + n) % n; drawPage(); }
-  function show() { ds.hidden = !cats.length; def.hidden = !!cats.length; if (cats.length) { if (ci >= cats.length) ci = 0; drawTabs(); drawPage(); } }
+  function show() { if (ci >= cats.length) ci = 0; drawTabs(); drawPage(); }
   function load() {
     fetch('/.netlify/functions/dice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       .then(function (r) { return r.ok ? r.json() : { cats: [] }; })
@@ -1754,7 +1692,7 @@
   prev.addEventListener('click', function () { flip(-1); });
   next.addEventListener('click', function () { flip(1); });
   document.addEventListener('keydown', function (e) {
-    if (sec.hidden || ds.hidden) return;
+    if (sec.hidden) return;
     var t = e.target && e.target.tagName;
     if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
     if (e.key === 'ArrowLeft') flip(-1); else if (e.key === 'ArrowRight') flip(1);
@@ -2551,7 +2489,7 @@
   function renderMain() {
     main.textContent = '';
     var list = listFor(tab), it = list.filter(function (x) { return x.id === cur; })[0];
-    if (!it) { main.appendChild(h('p', { className: 'adm-empty', text: list.length ? 'Pick one on the left.' : (tab === 'inbox' ? 'No sheets yet.' : tab === 'story' ? 'No chapters yet. Add one on the left.' : tab === 'reg' ? 'Nothing registered yet. Add an entry on the left.' : tab === 'world' ? 'No locations or items yet. Add one on the left.' : tab === 'dice' ? 'No categories yet. Add one on the left. Until then players see the written rules.' : 'No accepted characters yet.') })); return; }
+    if (!it) { main.appendChild(h('p', { className: 'adm-empty', text: list.length ? 'Pick one on the left.' : (tab === 'inbox' ? 'No sheets yet.' : tab === 'story' ? 'No chapters yet. Add one on the left.' : tab === 'reg' ? 'Nothing registered yet. Add an entry on the left.' : tab === 'world' ? 'No locations or items yet. Add one on the left.' : tab === 'dice' ? 'No categories yet. Add one on the left. Until then players see an empty page.' : 'No accepted characters yet.') })); return; }
     (tab === 'inbox' ? inboxView(it) : tab === 'story' ? storyEditor(it) : tab === 'reg' ? regEditor(it) : tab === 'world' ? GEH.worldEditor(it) : tab === 'dice' ? diceEditor(it) : editor(it)).forEach(function (n) { if (n) main.appendChild(n); });
   }
   function pick() { var list = listFor(tab); if (!list.some(function (x) { return x.id === cur; })) cur = list.length ? list[0].id : null; render(); }
