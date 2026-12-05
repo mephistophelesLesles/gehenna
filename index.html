@@ -387,6 +387,8 @@
   .pv-sec { display: grid; gap: 0.8rem; padding: 1.1rem; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 82%, transparent); }
   .pv-sec > .mono.red { padding-bottom: 0.5rem; border-bottom: 1px solid var(--line); }
   .pv .stbox { border-top: 2px solid var(--red); background: var(--surface); }
+  .lv-banner { margin: 0 0 0.6rem; padding: 0.55rem 0.7rem; border: 1px solid var(--red); background: rgba(200, 30, 40, 0.14); color: var(--red-hi); letter-spacing: 0.06em; }
+  .stbox .lv-up { font-weight: 700; }
   .pv-skill { display: grid; gap: 0.5rem; padding: 0.9rem 1rem 0.9rem 1.3rem; border: 1px solid var(--line); border-left: 4px solid var(--red); background: var(--surface); }
   .pv-skill h3 { font-size: 1.5rem; line-height: 1.1; } .pv-skill > .mono:first-child { color: var(--red-hi); }
   .pv-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); } .pv-item p { flex-basis: 100%; color: var(--muted); margin: 0; }
@@ -1990,10 +1992,13 @@
     w.appendChild(h('div', { className: 'pv-vit' }, [h('div', { className: 'pv-lv' }, [c.image && h('img', { src: c.image, className: 'pv-thumb', alt: '' }), h('span', { className: 'mono', text: 'Level' }), h('b', { text: String(c.level || 1) })]), h('div', { className: 'pv-vgrid' }, [hpCell, spCell, inCell, xpCell]), det.length ? tg : null]));
     w.appendChild(body);
 
-    w.appendChild(sec('Stats and saving throws', [h('div', { className: 'g6' }, ST.map(function (k) {
+    var pts = Math.max(0, Math.floor(Number(c.statPoints) || 0)), canSpend = pts > 0 && !isHm && !ro && !!pkey;
+    w.appendChild(sec('Stats and saving throws', [pts > 0 ? h('p', { className: 'lv-banner mono', text: canSpend ? 'LEVEL UP! You have ' + pts + ' stat point' + (pts === 1 ? '' : 's') + ' to spend. Tap +1 under any stat (you can put both in the same one).' : 'Unspent stat points: ' + pts }) : null, h('div', { className: 'g6' }, ST.map(function (k) {
       var s = c.stats[k], res = h('small', { className: 'mono' }), b = h('button', { type: 'button', className: 'btn', text: 'Roll', 'aria-label': 'Roll ' + k + ' saving throw' });
       b.onclick = function () { var x = d20(s.mod); b.disabled = true; res.textContent = ''; tumble(x, k + ' save', function () { res.textContent = x.txt; res.className = 'mono ' + x.cls; logRoll(k + ' save', x.txt, x.cls); b.disabled = false; }); };
-      return h('div', { className: 'stbox' }, [h('b', { text: k }), h('span', { className: 'big', text: String(s.score) }), h('small', { text: 'modifier ' + (s.mod >= 0 ? '+' : '') + s.mod }), s.base !== s.score ? h('small', { className: 'mono red', text: 'base ' + s.base + ', ' + (s.score > s.base ? '+' : '') + (s.score - s.base) + ' from effects' }) : null, b, res]);
+      var up = null;
+      if (canSpend) { up = h('button', { type: 'button', className: 'btn primary lv-up', text: '+1 ' + k, 'aria-label': 'Spend a stat point on ' + k }); up.onclick = function () { Array.prototype.forEach.call(w.querySelectorAll('.lv-up'), function (x) { x.disabled = true; }); sendVitals({ action: 'spend', stat: k }); }; }
+      return h('div', { className: 'stbox' }, [h('b', { text: k }), h('span', { className: 'big', text: String(s.score) }), h('small', { text: 'modifier ' + (s.mod >= 0 ? '+' : '') + s.mod }), s.base !== s.score ? h('small', { className: 'mono red', text: 'base ' + s.base + ', ' + (s.score > s.base ? '+' : '') + (s.score - s.base) + ' from effects' }) : null, up, b, res]);
     })), (function () {
       var ib = h('button', { type: 'button', className: 'btn', text: 'Roll initiative (' + sgn(init) + ')' }), ir = h('small', { className: 'mono' });
       ib.onclick = function () { var x = d20(init); ib.disabled = true; ir.textContent = ''; tumble(x, 'Initiative', function () { ir.textContent = x.txt; ir.className = 'mono ' + x.cls; logRoll('Initiative', x.txt, x.cls); ib.disabled = false; }); };
