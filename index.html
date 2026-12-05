@@ -416,6 +416,31 @@
   .rule.nat1 { border-top: 3px solid var(--red-hi); } .rule.nat1 h3 { color: var(--red-hi); }
   .rules-note { margin-top: 1rem; color: var(--muted); }
 
+  /* Dice System viewer: categories on the left, one picture per page on the right */
+  .dsys { position: relative; display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); border: 1px solid var(--line); background: var(--surface); min-height: 22rem; }
+  .dsys[hidden], #dice-default[hidden] { display: none !important; }
+  .dsys::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 12px; background: linear-gradient(90deg, var(--red) 0 6px, transparent 6px 8px, var(--red) 8px 9px, transparent 9px); }
+  .ds-nav { padding: clamp(1.1rem, 3vw, 1.75rem) 1.2rem clamp(1.1rem, 3vw, 1.75rem) calc(12px + 1.4rem); border-right: 1px solid var(--line); }
+  .ds-tabs { display: grid; gap: 0.35rem; justify-items: start; }
+  .ds-tab { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 0.1rem 0; color: var(--muted); font-family: var(--f-body); font-size: 1.7rem; line-height: 1.2; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+  .ds-tab:hover { color: var(--fg); }
+  .ds-tab[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--red); }
+  .ds-main { padding: clamp(1rem, 3vw, 1.75rem); min-width: 0; display: grid; gap: 0.9rem; align-content: start; justify-items: center; }
+  .ds-frame { display: grid; place-items: center; width: 100%; background: color-mix(in srgb, var(--red) 38%, #000); line-height: 0; }
+  .ds-frame.empty { aspect-ratio: 660 / 255; line-height: 1.5; color: var(--muted); }
+  .ds-frame img { display: block; width: 100%; height: auto; max-height: 75vh; object-fit: contain; }
+  .ds-pager { display: flex; align-items: center; justify-content: center; gap: 1.1rem; color: var(--red-hi); font-size: 1.2rem; }
+  .ds-pager button { background: none; border: 0; padding: 0.2rem 0.6rem; color: var(--red-hi); font: inherit; cursor: pointer; }
+  .ds-pager button:hover { color: var(--fg); }
+  @media (max-width: 40rem) { .dsys { grid-template-columns: minmax(0, 1fr); } .ds-nav { border-right: 0; border-bottom: 1px solid var(--line); } .ds-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; } .ds-tab { font-size: 1.35rem; } }
+
+  /* Dice System editor (headmaster) */
+  .ds-ed .ds-row { display: grid; gap: 0.5rem; }
+  .ds-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.8rem; }
+  .ds-th { display: grid; gap: 0.4rem; padding: 0.5rem; border: 1px solid var(--line); background: var(--bg); align-content: start; }
+  .ds-th img { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: #000; display: block; }
+  .ds-th .btns .btn { padding: 0.35rem 0.55rem; font-size: 0.8rem; }
+
   /* Registry: Players / NPCs / Monsters */
   .reg-col p { white-space: pre-line; }
   #registry { background: var(--bg); border-top: 1px solid var(--line); }
@@ -619,7 +644,18 @@
         <button type="button" class="btn" id="dice-close">Close the rules</button>
       </div>
       <h2 class="sr-only">Dice System</h2>
-      <div class="rules">
+      <div class="dsys" id="dsys" hidden>
+        <nav class="ds-nav" aria-label="Dice System sections"><div class="ds-tabs" id="ds-tabs"></div></nav>
+        <div class="ds-main">
+          <a class="ds-frame empty" id="ds-frame" target="_blank" rel="noopener"><img id="ds-img" alt="" hidden><span id="ds-empty">Nothing here yet.</span></a>
+          <div class="ds-pager" id="ds-pager">
+            <button type="button" id="ds-prev" aria-label="Previous page">&lt;</button>
+            <span id="ds-count" aria-live="polite">Page 1/1</span>
+            <button type="button" id="ds-next" aria-label="Next page">&gt;</button>
+          </div>
+        </div>
+      </div>
+      <div class="rules" id="dice-default">
         <article class="rule wide">
           <p class="mono red">The core roll</p>
           <h3>d20 + modifier</h3>
@@ -1674,12 +1710,55 @@
 </script>
 
 <script>
-// Dice System: opens and closes the rules page.
+// Dice System: categories (tabs) with one picture per page. Falls back to the written rules until the headmaster adds categories.
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var sec = $('dice'), openBtn = $('open-dice'), closeBtn = $('dice-close');
-  function openDice() { sec.hidden = false; openBtn.setAttribute('aria-expanded', 'true'); sec.scrollIntoView({ block: 'start' }); }
+  var sec = $('dice'), openBtn = $('open-dice'), closeBtn = $('dice-close'), ds = $('dsys'), tabsEl = $('ds-tabs'), frame = $('ds-frame'), img = $('ds-img'), empty = $('ds-empty'),
+      prev = $('ds-prev'), next = $('ds-next'), count = $('ds-count'), def = $('dice-default');
+  var cats = [], ci = 0, pi = 0;
+
+  function drawPage() {
+    var c = cats[ci], pages = c ? c.pages : [], n = pages.length;
+    if (pi >= n) pi = Math.max(0, n - 1);
+    var p = pages[pi];
+    if (p) {
+      img.hidden = false; img.src = p.image; img.alt = c.name + ', page ' + (pi + 1) + ' of ' + n;
+      frame.href = p.image; empty.hidden = true; frame.classList.remove('empty'); frame.title = 'Open the picture full size';
+      if (n > 1) { new Image().src = pages[(pi + 1) % n].image; }
+    } else {
+      img.hidden = true; img.removeAttribute('src'); frame.removeAttribute('href'); frame.removeAttribute('title'); empty.hidden = false; frame.classList.add('empty');
+    }
+    count.textContent = n ? 'Page ' + (pi + 1) + '/' + n : 'No pages yet';
+    prev.hidden = next.hidden = n < 2;
+  }
+  function drawTabs() {
+    tabsEl.textContent = '';
+    cats.forEach(function (c, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'ds-tab'; b.textContent = c.name; b.setAttribute('aria-pressed', String(i === ci));
+      b.addEventListener('click', function () { ci = i; pi = 0; drawTabs(); drawPage(); });
+      tabsEl.appendChild(b);
+    });
+  }
+  function flip(d) { var n = cats[ci] ? cats[ci].pages.length : 0; if (n < 2) return; pi = (pi + d + n) % n; drawPage(); }
+  function show() { ds.hidden = !cats.length; def.hidden = !!cats.length; if (cats.length) { if (ci >= cats.length) ci = 0; drawTabs(); drawPage(); } }
+  function load() {
+    fetch('/.netlify/functions/dice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.ok ? r.json() : { cats: [] }; })
+      .catch(function () { return { cats: [] }; })
+      .then(function (j) { cats = (j && j.cats) || []; show(); });
+  }
+  function openDice() { sec.hidden = false; openBtn.setAttribute('aria-expanded', 'true'); load(); sec.scrollIntoView({ block: 'start' }); }
   function closeDice() { sec.hidden = true; openBtn.setAttribute('aria-expanded', 'false'); var g = $('gate'); if (g) g.scrollIntoView({ block: 'start' }); openBtn.focus({ preventScroll: true }); }
+
+  prev.addEventListener('click', function () { flip(-1); });
+  next.addEventListener('click', function () { flip(1); });
+  document.addEventListener('keydown', function (e) {
+    if (sec.hidden || ds.hidden) return;
+    var t = e.target && e.target.tagName;
+    if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
+    if (e.key === 'ArrowLeft') flip(-1); else if (e.key === 'ArrowRight') flip(1);
+  });
   openBtn.addEventListener('click', openDice);
   closeBtn.addEventListener('click', closeDice);
   if (location.hash === '#dice') openDice();
@@ -2022,7 +2101,7 @@
   }
 
   /* ---------- Storyline editor ---------- */
-  function listFor(t) { return t === 'inbox' ? inbox : t === 'chars' ? chars : t === 'reg' ? reg : t === 'world' ? GEH.worldList : story; }
+  function listFor(t) { return t === 'inbox' ? inbox : t === 'chars' ? chars : t === 'reg' ? reg : t === 'world' ? GEH.worldList : t === 'dice' ? diceCats : story; }
   function newChapter() {
     story = story.filter(function (x) { return !x.isNew; });
     story.push({ id: 'new', isNew: true, title: 'Chapter ' + story.length, locked: true, body: '', images: [] });
@@ -2338,14 +2417,120 @@
     return box;
   }
 
+
+  /* ---------- Dice System: categories (tabs) and their pictures ---------- */
+  var diceCats = [], diceMsg = '';
+  function dapi(body) {
+    return fetch('/.netlify/functions/dice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, creds, body)) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+      .catch(function () { return { ok: false, j: { error: 'Could not reach the server.' } }; });
+  }
+  function diceDone(r, okText) {
+    if (!r.ok) { diceMsg = (r.j && r.j.error) || 'Could not save.'; render(); return false; }
+    diceCats = r.j.cats || diceCats; diceMsg = okText || ''; render(); return true;
+  }
+  function diceNew() {
+    dapi({ action: 'dcatsave', name: 'New category' }).then(function (r) {
+      if (r.ok && r.j.id) cur = r.j.id;
+      diceDone(r, 'Category added. Rename it, then add its pictures. Players only see a category once it has at least one picture.');
+    });
+  }
+  // Rule pictures are kept larger than other pictures so small text stays readable.
+  function shrinkBig(file, cb) {
+    var r = new FileReader();
+    r.onerror = function () { cb(null); };
+    r.onload = function () {
+      if (file.type === 'image/gif') { cb(r.result.length < 590000 ? r.result : null); return; }
+      var im = new Image();
+      im.onerror = function () { cb(null); };
+      im.onload = function () {
+        var max = 1800, q = 0.9, out = '';
+        for (var n = 0; n < 7; n++) {
+          var k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+          var x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+          out = c.toDataURL('image/jpeg', q);
+          if (out.length < 950000) break;
+          q -= 0.07; max -= 200;
+        }
+        cb(out.length < 1150000 ? out : null);
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(file);
+  }
+  function diceEditor(c) {
+    var box = h('div', { className: 'ed ds-ed' }), st = h('p', { className: 'mono', role: 'status', text: diceMsg });
+    diceMsg = '';
+    var idx = diceCats.findIndex(function (x) { return x.id === c.id; });
+    box.appendChild(h('p', { className: 'mono', text: 'A category is a tab on the Dice System page. Its pictures are its pages, in the order shown here. Players only see a category once it has at least one picture.' }));
+
+    var nm = h('input', { value: c.name, maxLength: 40, 'aria-label': 'Category name' });
+    var sv = h('button', { type: 'button', className: 'btn primary', text: 'Save name' });
+    sv.onclick = function () { dapi({ action: 'dcatsave', id: c.id, name: nm.value }).then(function (r) { diceDone(r, 'Name saved.'); }); };
+    var up = h('button', { type: 'button', className: 'btn', text: 'Move tab up', disabled: idx <= 0 });
+    up.onclick = function () { dapi({ action: 'dcatmove', id: c.id, dir: -1 }).then(function (r) { diceDone(r, 'Moved.'); }); };
+    var dn = h('button', { type: 'button', className: 'btn', text: 'Move tab down', disabled: idx >= diceCats.length - 1 });
+    dn.onclick = function () { dapi({ action: 'dcatmove', id: c.id, dir: 1 }).then(function (r) { diceDone(r, 'Moved.'); }); };
+    var dl = h('button', { type: 'button', className: 'btn', text: 'Delete category' });
+    two(dl, 'Delete category', function () { dapi({ action: 'dcatdelete', id: c.id }).then(function (r) { cur = null; diceDone(r, 'Category deleted.'); }); });
+    box.appendChild(h('label', { className: 'fl' }, [h('span', { text: 'Category name (the tab players click)' }), nm]));
+    box.appendChild(h('div', { className: 'btns' }, [sv, up, dn, dl]));
+
+    box.appendChild(h('h4', { text: 'Pages (' + c.pages.length + ')' }));
+    var grid = h('div', { className: 'ds-thumbs' });
+    c.pages.forEach(function (p, i) {
+      var l = h('button', { type: 'button', className: 'btn', text: '←', title: 'Move earlier', 'aria-label': 'Move page ' + (i + 1) + ' earlier', disabled: i === 0 });
+      l.onclick = function () { dapi({ action: 'dpagemove', catId: c.id, pageId: p.id, dir: -1 }).then(function (r) { diceDone(r, 'Moved.'); }); };
+      var rt = h('button', { type: 'button', className: 'btn', text: '→', title: 'Move later', 'aria-label': 'Move page ' + (i + 1) + ' later', disabled: i === c.pages.length - 1 });
+      rt.onclick = function () { dapi({ action: 'dpagemove', catId: c.id, pageId: p.id, dir: 1 }).then(function (r) { diceDone(r, 'Moved.'); }); };
+      var rp = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Replace page ' + (i + 1) });
+      var rb = h('button', { type: 'button', className: 'btn', text: 'Replace' }); rb.onclick = function () { rp.click(); };
+      rp.onchange = function () {
+        var f = rp.files && rp.files[0]; if (!f) return;
+        st.textContent = 'Preparing the picture…';
+        shrinkBig(f, function (d) {
+          if (!d) { st.textContent = 'That picture could not be used. Try a smaller one.'; return; }
+          dapi({ action: 'dpagereplace', catId: c.id, pageId: p.id, image: d }).then(function (r) { diceDone(r, 'Picture replaced.'); });
+        });
+      };
+      var rm = h('button', { type: 'button', className: 'btn', text: 'Delete' });
+      two(rm, 'Delete', function () { dapi({ action: 'dpagedelete', catId: c.id, pageId: p.id }).then(function (r) { diceDone(r, 'Page deleted.'); }); });
+      grid.appendChild(h('div', { className: 'ds-th' }, [h('img', { src: p.image, alt: 'Page ' + (i + 1) }), h('b', { text: 'Page ' + (i + 1) }), h('div', { className: 'btns' }, [l, rt, rb, rm]), rp]));
+    });
+    if (c.pages.length) box.appendChild(grid);
+
+    var add = h('input', { type: 'file', accept: 'image/*', multiple: true, 'aria-label': 'Add pictures' });
+    add.onchange = function () {
+      var files = Array.prototype.slice.call(add.files || []); if (!files.length) return;
+      var done = 0, failed = 0, last = null;
+      (function nextFile() {
+        if (!files.length) { diceDone(last || { ok: true, j: {} }, 'Added ' + done + (done === 1 ? ' picture.' : ' pictures.') + (failed ? ' ' + failed + ' could not be added.' : '')); return; }
+        var f = files.shift();
+        st.textContent = 'Adding picture ' + (done + failed + 1) + '…';
+        shrinkBig(f, function (d) {
+          if (!d) { failed++; nextFile(); return; }
+          dapi({ action: 'dpageadd', catId: c.id, image: d }).then(function (r) {
+            if (r.ok) { done++; last = r; diceCats = r.j.cats || diceCats; } else { failed++; st.textContent = (r.j && r.j.error) || ''; }
+            nextFile();
+          });
+        });
+      })();
+    };
+    box.appendChild(h('label', { className: 'fl' }, [h('span', { text: 'Add pictures (each one becomes a new page; you can pick several)' }), add]));
+    box.appendChild(st);
+    return [box];
+  }
+
   /* ---------- Admin shell ---------- */
   function renderSide() {
     side.textContent = '';
-    var tabs = h('div', { className: 'tabs' }, [['inbox', 'Inbox (' + inbox.length + ')'], ['chars', 'Characters (' + chars.length + ')'], ['story', 'Storyline (' + story.length + ')'], ['reg', 'Registry (' + reg.length + ')'], ['world', 'World (' + GEH.worldList.length + ')']].map(function (t) {
+    var tabs = h('div', { className: 'tabs' }, [['inbox', 'Inbox (' + inbox.length + ')'], ['chars', 'Characters (' + chars.length + ')'], ['story', 'Storyline (' + story.length + ')'], ['reg', 'Registry (' + reg.length + ')'], ['world', 'World (' + GEH.worldList.length + ')'], ['dice', 'Dice System (' + diceCats.length + ')']].map(function (t) {
       return h('button', { type: 'button', className: 'btn', text: t[1], 'aria-pressed': String(tab === t[0]), onclick: function () { tab = t[0]; cur = null; pick(); } });
     }));
     side.appendChild(tabs);
     if (tab === 'story') { var nb = h('button', { type: 'button', className: 'btn', text: '+ New chapter' }); nb.onclick = newChapter; side.appendChild(nb); }
+    if (tab === 'dice') { var db = h('button', { type: 'button', className: 'btn', text: '+ New category' }); db.onclick = diceNew; side.appendChild(db); }
     if (tab === 'world') { var wb = h('button', { type: 'button', className: 'btn', text: '+ New location or item' }); wb.onclick = function () { GEH.worldNew(); }; side.appendChild(wb); }
     if (tab === 'reg') {
       var rb = h('button', { type: 'button', className: 'btn', text: '+ New entry' }); rb.onclick = newEntry; side.appendChild(rb);
@@ -2358,7 +2543,7 @@
     }
     listFor(tab).forEach(function (it) {
       var b = h('button', { type: 'button', className: 'adm-row', 'aria-current': String(it.id === cur) }, [h('b', { text: (tab === 'story' ? it.title : it.name) || (tab === 'story' ? 'Untitled chapter' : 'Unnamed') }),
-        h('small', { text: tab === 'inbox' ? (it.spam ? 'Flagged as spam · ' : '') + new Date(it.at).toLocaleString() : tab === 'story' ? (it.locked ? 'Locked' : 'Open to players') : tab === 'reg' ? regLabel(it) : tab === 'world' ? (it.isNew ? 'Unsaved · ' : '') + (it.kind === 'item' ? 'Item' : 'Location') + (it.category ? ' · ' + it.category : '') : 'Key ' + it.key })]);
+        h('small', { text: tab === 'inbox' ? (it.spam ? 'Flagged as spam · ' : '') + new Date(it.at).toLocaleString() : tab === 'story' ? (it.locked ? 'Locked' : 'Open to players') : tab === 'reg' ? regLabel(it) : tab === 'world' ? (it.isNew ? 'Unsaved · ' : '') + (it.kind === 'item' ? 'Item' : 'Location') + (it.category ? ' · ' + it.category : '') : tab === 'dice' ? (it.pages.length ? it.pages.length + (it.pages.length === 1 ? ' page' : ' pages') : 'No pictures yet · hidden from players') : 'Key ' + it.key })]);
       b.onclick = function () { cur = it.id; render(); };
       side.appendChild(b);
     });
@@ -2366,8 +2551,8 @@
   function renderMain() {
     main.textContent = '';
     var list = listFor(tab), it = list.filter(function (x) { return x.id === cur; })[0];
-    if (!it) { main.appendChild(h('p', { className: 'adm-empty', text: list.length ? 'Pick one on the left.' : (tab === 'inbox' ? 'No sheets yet.' : tab === 'story' ? 'No chapters yet. Add one on the left.' : tab === 'reg' ? 'Nothing registered yet. Add an entry on the left.' : tab === 'world' ? 'No locations or items yet. Add one on the left.' : 'No accepted characters yet.') })); return; }
-    (tab === 'inbox' ? inboxView(it) : tab === 'story' ? storyEditor(it) : tab === 'reg' ? regEditor(it) : tab === 'world' ? GEH.worldEditor(it) : editor(it)).forEach(function (n) { if (n) main.appendChild(n); });
+    if (!it) { main.appendChild(h('p', { className: 'adm-empty', text: list.length ? 'Pick one on the left.' : (tab === 'inbox' ? 'No sheets yet.' : tab === 'story' ? 'No chapters yet. Add one on the left.' : tab === 'reg' ? 'Nothing registered yet. Add an entry on the left.' : tab === 'world' ? 'No locations or items yet. Add one on the left.' : tab === 'dice' ? 'No categories yet. Add one on the left. Until then players see the written rules.' : 'No accepted characters yet.') })); return; }
+    (tab === 'inbox' ? inboxView(it) : tab === 'story' ? storyEditor(it) : tab === 'reg' ? regEditor(it) : tab === 'world' ? GEH.worldEditor(it) : tab === 'dice' ? diceEditor(it) : editor(it)).forEach(function (n) { if (n) main.appendChild(n); });
   }
   function pick() { var list = listFor(tab); if (!list.some(function (x) { return x.id === cur; })) cur = list.length ? list[0].id : null; render(); }
   function render() { renderSide(); renderMain(); }
@@ -2382,6 +2567,7 @@
       msg.textContent = ''; $('adm-pass').value = ''; startAdminLive();
       inbox = a.j.items || []; chars = (b.ok && b.j.chars) || []; story = (sl.ok && sl.j.chapters) || []; reg = (rl.ok && rl.j.entries) || []; regTpl = (rl.ok && rl.j.template) || null; regSecs = (rl.ok && rl.j.sections) || []; pick();
       GEH.worldLoad().then(function () { if (tab === 'world') render(); else renderSide(); });
+      dapi({ action: 'dlist' }).then(function (d) { if (d.ok) { diceCats = d.j.cats || []; if (tab === 'dice') render(); else renderSide(); } });
       if (!b.ok) main.insertBefore(h('p', { className: 'adm-empty', text: 'Could not load saved characters: ' + (b.j.error || '') }), main.firstChild);
       if (!rl.ok) main.insertBefore(h('p', { className: 'adm-empty', text: 'Could not load the registry: ' + (rl.j.error || '') }), main.firstChild);
       if (!sl.ok) main.insertBefore(h('p', { className: 'adm-empty', text: 'Could not load the storyline: ' + (sl.j.error || '') }), main.firstChild);
