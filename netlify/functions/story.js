@@ -3,6 +3,7 @@
 const { getStore, connectLambda } = require('@netlify/blobs');
 const { loadAll, meta } = require('./lib/story');
 const vn1 = require('./lib/vn1');
+const vn2 = require('./lib/vn2');
 const reply = (status, obj) => ({ statusCode: status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(obj) });
 
 exports.handler = async (event) => {
@@ -18,8 +19,9 @@ exports.handler = async (event) => {
     if (!c) return reply(404, { error: 'That chapter does not exist.' });
     if (c.locked) return reply(403, { error: 'This chapter is not open yet.' });
     const out = { id: c.id, title: c.title, body: c.body, images: c.images || [] };
-    // Chapter 1 is a visual novel. Its script is only sent once the chapter is open.
+    // Chapters 1 and 2 are visual novels. Their scripts are only sent once the chapter is open.
     if (c.id === 'chapter-1') out.vn = vn1;
+    if (c.id === 'chapter-2') out.vn = vn2;
     return reply(200, { chapter: out });
   } catch (e) { return reply(502, { error: 'Server error: ' + e.message }); }
 };

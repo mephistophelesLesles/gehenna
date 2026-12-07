@@ -1,4 +1,4 @@
-// Chapter 1 visual novel player. The script (text, timings) comes from the server with the chapter.
+// Visual novel player (chapters 1 and 2). The script (text, timings) comes from the server with the chapter.
 // Voice: one Japanese recording, played piece by piece. Sound: a quiet ominous drone starts when the picture appears.
 (function () {
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -7,19 +7,22 @@
   // The card shown inside the book page.
   window.GEH_vnCard = function (vn) {
     var card = el('div', 'vn-card');
+    var heading = vn.heading || 'Chapter 1';
     card.appendChild(el('p', 'mono red', 'Visual novel'));
-    var go = el('button', 'btn primary', 'Begin Chapter 1'); go.type = 'button';
+    if (vn.sub) card.appendChild(el('p', '', vn.sub));
+    var go = el('button', 'btn primary', 'Begin ' + heading); go.type = 'button';
     go.addEventListener('click', function () { play(vn, go); });
     card.appendChild(go);
     return card;
   };
 
   function play(vn, opener) {
+    var heading = vn.heading || 'Chapter 1';
     var AC = window.AudioContext || window.webkitAudioContext, ctx = null, voiceBuf = null, omBuf = null;
-    var root = el('div', 'vn'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Chapter 1, visual novel');
+    var root = el('div', 'vn'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', heading + ', visual novel');
     var stage = el('div', 'vn-stage'), img = new Image(); img.alt = vn.imageAlt || ''; img.decoding = 'async'; img.src = vn.image;
     stage.appendChild(img); root.appendChild(stage); root.appendChild(el('div', 'vn-vig'));
-    var wrap = el('div', 'vn-textwrap'), text = el('div', 'vn-text'); wrap.appendChild(text); root.appendChild(wrap);
+    var wrap = el('div', 'vn-textwrap'), text = el('div', 'vn-text'), jaEl = el('div', 'vn-ja'); jaEl.setAttribute('lang', 'ja'); jaEl.setAttribute('aria-hidden', 'true'); wrap.appendChild(text); wrap.appendChild(jaEl); root.appendChild(wrap);
     root.appendChild(el('div', 'vn-more'));
     var sr = el('p', 'sr-only'); sr.setAttribute('aria-live', 'polite'); root.appendChild(sr);
     root.appendChild(el('div', 'vn-paused', 'Paused'));
@@ -30,23 +33,26 @@
     var bPause = btn('Pause', function () { setPaused(!S.paused); });
     var bAuto = btn('Auto on', function (b) { S.auto = !S.auto; b.textContent = S.auto ? 'Auto on' : 'Auto off'; b.setAttribute('aria-pressed', String(S.auto)); }, true);
     var bSound = btn('Voice on', function (b) { S.voice = !S.voice; b.textContent = S.voice ? 'Voice on' : 'Voice off'; b.setAttribute('aria-pressed', String(S.voice)); if (voiceOut) voiceOut.gain.setTargetAtTime(S.voice ? 1 : 0, ctx.currentTime, 0.05); }, true);
+    var hasJa = vn.pages.some(function (p) { return p.ja; });
+    if (hasJa) btn('\u65e5\u672c\u8a9e on', function (b) { S.ja = !S.ja; b.textContent = S.ja ? '\u65e5\u672c\u8a9e on' : '\u65e5\u672c\u8a9e off'; b.setAttribute('aria-pressed', String(S.ja)); jaEl.style.visibility = S.ja ? '' : 'hidden'; }, true);
     btn('\u2715 Close', close);
     root.appendChild(ui);
 
     var start = el('div', 'vn-start show');
     start.appendChild(el('p', 'mono', 'Gehenna\u2019s Gate \u00b7 Storyline'));
-    start.appendChild(el('h2', '', 'Chapter 1'));
+    start.appendChild(el('h2', '', heading));
+    if (vn.sub) start.appendChild(el('p', 'vn-sub', vn.sub));
     var begin = el('button', 'go', 'Loading\u2026'); begin.type = 'button'; begin.disabled = true; start.appendChild(begin);
     root.appendChild(start);
     var end = el('div', 'vn-end');
-    end.appendChild(el('p', 'mono', 'End of Chapter 1'));
+    end.appendChild(el('p', 'mono', 'End of ' + heading));
     var row = el('div', 'vn-row'), bRe = el('button', '', 'Play again'), bCl = el('button', '', 'Back to the book');
     bRe.type = bCl.type = 'button'; row.appendChild(bRe); row.appendChild(bCl); end.appendChild(row); root.appendChild(end);
 
     var prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
     document.body.appendChild(root); begin.focus();
 
-    var S = { i: -1, t: 0, dur: 0, typeDur: 0, total: 0, paused: false, auto: true, voice: true, running: false, ready: false, last: 0, raf: 0, started: false };
+    var S = { ja: true, i: -1, t: 0, dur: 0, typeDur: 0, total: 0, paused: false, auto: true, voice: true, running: false, ready: false, last: 0, raf: 0, started: false };
     var voiceOut = null, clip = null, drone = null, imgOn = false, closed = false;
     var imgIdx = 0; vn.pages.forEach(function (p, n) { if (p.image && !imgIdx) imgIdx = n; });
 
@@ -60,7 +66,7 @@
     }
     var loads = [
       ctx ? decode(vn.voice).then(function (b) { voiceBuf = b; }).catch(function () {}) : Promise.resolve(),
-      ctx ? decode(vn.ominous).then(function (b) { omBuf = b; }).catch(function () {}) : Promise.resolve(),
+      ctx && vn.ominous ? decode(vn.ominous).then(function (b) { omBuf = b; }).catch(function () {}) : Promise.resolve(),
       new Promise(function (res) { if (img.complete) res(); else { img.onload = img.onerror = function () { res(); }; } })
     ];
     Promise.all(loads).then(function () {
@@ -116,6 +122,7 @@
         if (closed || S.i !== i) return;
         text.className = 'vn-text' + (p.kind ? ' k-' + p.kind : ''); text.textContent = '';
         p.lines.forEach(function (l) { var s = el('span', 'ln'); s.dataset.full = l; text.appendChild(s); });
+        jaEl.textContent = p.ja || ''; jaEl.classList.remove('hide');
         sr.textContent = p.lines.join(' '); render(0); wrap.classList.add('in');
         playClip(p); S.t = 0;
       };
@@ -135,7 +142,7 @@
       render(S.typeDur ? Math.floor(Math.min(1, S.t / S.typeDur) * S.total) : S.total);
       var done = !typing();
       if (done && !S.ready) { S.ready = true; root.classList.add('ready'); }
-      if (p.after && S.t > S.dur - p.after + 0.3) text.classList.add('hide');
+      if (p.after && S.t > S.dur - p.after + 0.3) { text.classList.add('hide'); jaEl.classList.add('hide'); }
       if (S.auto && S.t >= S.dur) go(S.i + 1);
     }
     function loop(ts) {

@@ -207,6 +207,8 @@
     padding: 0.7rem 0.8rem;
     font: inherit;
   }
+  .adm-search { padding: 0.55rem 0.8rem; font-family: var(--f-mono); font-size: 0.8rem; letter-spacing: 0.06em; }
+  .adm-row[hidden], .adm-empty[hidden] { display: none; }
   textarea { min-height: 5.5rem; resize: vertical; }
   input::placeholder, textarea::placeholder { color: #7d6f6d; }
   input[type="text"]:focus, textarea:focus { border-color: var(--red-hi); }
@@ -1712,7 +1714,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var adm = $('adm'), login = $('adm-login'), grid = $('adm-grid'), side = $('adm-side'), main = $('adm-main'), msg = $('adm-msg'), pv = $('pl-view');
   var editing = false, liveRev = '', liveT = null, adminT = null, adminRevs = {}, busyLive = false;
-  var creds = null, inbox = [], chars = [], story = [], reg = [], regSecs = [], regTpl = null, tab = 'inbox', cur = null, pchar = null, pkey = '';
+  var admQ = {}, creds = null, inbox = [], chars = [], story = [], reg = [], regSecs = [], regTpl = null, tab = 'inbox', cur = null, pchar = null, pkey = '';
   var ST = ['STR', 'INT', 'DEX', 'WIS', 'CHA', 'CON'], TYPES = ['Damage', 'Heal', 'Shield', 'Other'];
   // Stat modifier: the D&D steps (one point per two points of score), moved so that a score of 10 gives +1, and never below 0.
   var MOD_BASE = 8;
@@ -2484,12 +2486,32 @@
         side.appendChild(imp);
       }
     }
+    // Search box for the current tab. It only shows/hides rows, so typing never rebuilds the list or loses focus.
+    var srch = h('input', { type: 'text', className: 'adm-search', placeholder: 'Search ' + ({ inbox: 'inbox', chars: 'characters', story: 'storyline', reg: 'registry', world: 'world', dice: 'dice system' }[tab] || '') + '…', 'aria-label': 'Search this list', autocomplete: 'off' });
+    srch.value = admQ[tab] || '';
+    side.appendChild(srch);
+    var noHit = h('p', { className: 'adm-empty', text: 'Nothing matches that search.' }); noHit.hidden = true;
+    var rowEls = [];
+    function applySearch() {
+      var q = (srch.value || '').toLowerCase().trim(), shown = 0;
+      admQ[tab] = srch.value;
+      rowEls.forEach(function (r) { var ok = !q || r.hay.indexOf(q) !== -1; r.el.hidden = !ok; if (ok) shown++; });
+      noHit.hidden = !(q && rowEls.length && !shown);
+    }
+    srch.addEventListener('input', applySearch);
+    srch.addEventListener('keydown', function (e) { if (e.key === 'Escape') { srch.value = ''; applySearch(); } });
+    side.appendChild(noHit);
     listFor(tab).forEach(function (it) {
       var b = h('button', { type: 'button', className: 'adm-row', 'aria-current': String(it.id === cur) }, [h('b', { text: (tab === 'story' ? it.title : it.name) || (tab === 'story' ? 'Untitled chapter' : 'Unnamed') }),
         h('small', { text: tab === 'inbox' ? (it.spam ? 'Flagged as spam · ' : '') + new Date(it.at).toLocaleString() : tab === 'story' ? (it.locked ? 'Locked' : 'Open to players') : tab === 'reg' ? regLabel(it) : tab === 'world' ? (it.isNew ? 'Unsaved · ' : '') + (it.kind === 'item' ? 'Item' : 'Location') + (it.category ? ' · ' + it.category : '') : tab === 'dice' ? (it.pages.length ? it.pages.length + (it.pages.length === 1 ? ' page' : ' pages') : 'No pictures yet · hidden from players') : 'Key ' + it.key })]);
       b.onclick = function () { cur = it.id; render(); };
+      // Everything short and readable on the item (name, title, key, category, notes...) plus the grey line under the name.
+      var hay = [b.textContent];
+      Object.keys(it).forEach(function (k) { var v = it[k]; if (typeof v === 'string' && v.length < 4000 && v.indexOf('data:') !== 0) hay.push(v); });
+      rowEls.push({ el: b, hay: hay.join(' ').toLowerCase() });
       side.appendChild(b);
     });
+    applySearch();
   }
   function renderMain() {
     main.textContent = '';
