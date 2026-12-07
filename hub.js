@@ -153,14 +153,18 @@
   /* ======================= MAP ======================= */
   modules.map = (function () {
     var root = $('pane-map'), built = false, lobbies = [], curId = null, lob = null, timer = null, saveT = null, selTok = null, tab = 'shadow', q = '', snapMode = 'square', paint = { on: false, color: '#2ecc71', erase: false, fog: false }, fogPrev = false, markers = [];
-    var ui = {}, zm = { s: 1, x: 0, y: 0 }, npcs = [], npcOpen = {};
+    var ui = {}, zm = { s: 1, x: 0, y: 0 }, npcs = [], npcOpen = {}, popTid = null, popData = null, popFx = false, popEdit = '', popT = null;
+    var SHAPES = [[0.5625, 'Landscape 16:9'], [0.75, 'Landscape 4:3'], [1, 'Square 1:1'], [1.3333, 'Portrait 3:4'], [1.7778, 'Portrait 9:16']];
+    // The map box shape: height / width. Older lobbies have none and stay landscape 16:9.
+    function rat() { return lob && Number(lob.ratio) > 0 ? Number(lob.ratio) : 0.5625; }
+    function shape() { if (!ui.box) return; var r = rat(); ui.box.style.aspectRatio = '100 / ' + (r * 100); ui.box.style.setProperty('--r', String(r)); ui.box.classList.toggle('tall', r > 0.8); }
     // Show or hide the names under the map tokens (on a phone they can cover a lot of the map). Remembered on this device.
     var namesOff = false;
     function namesOn() { try { var v = localStorage.getItem('gehenna-map-names'); return v === null ? !namesOff : v !== '0'; } catch (e) { return !namesOff; } }
     function applyNames() { var on = namesOn(); if (ui.box) ui.box.classList.toggle('nonames', !on); if (ui.names) { ui.names.textContent = on ? 'Names: on' : 'Names: off'; ui.names.setAttribute('aria-pressed', String(on)); } }
     function isDM() { return !!G.creds(); }
-    function reset() { built = false; lobbies = []; curId = null; lob = null; selTok = null; npcs = []; npcOpen = {}; zm = { s: 1, x: 0, y: 0 }; clear(root); stop(); }
-    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    function reset() { built = false; lobbies = []; curId = null; lob = null; selTok = null; npcs = []; npcOpen = {}; zm = { s: 1, x: 0, y: 0 }; popClose(); clear(root); stop(); }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } popStop(); }
     function start() { stop(); timer = setInterval(function () { if (document.hidden) return; if (isDM()) rvPoll(); else poll(); }, isDM() ? 6000 : 5000); }
     // Headmaster: pick up squares players have opened, their counts and the log, without touching anything else being edited.
     function rvPoll() {
@@ -211,7 +215,7 @@
       call('map', { action: 'get', id: id }).then(function (r) {
         if (id !== curId) return;
         if (!r.ok) { lob = null; ui.msg.textContent = r.j.error || 'Could not open that map.'; drawBox(); return; }
-        ui.msg.textContent = isDM() ? '' : 'The map updates by itself. Zoom with + / −, pinch, or Ctrl + scroll. Tap a token to see who it is.';
+        ui.msg.textContent = isDM() ? '' : 'The map updates by itself. Zoom with + / −, pinch, or Ctrl + scroll. Tap a token to see its HP, Armor and Initiative.';
         if (!lob || lob.id !== r.j.lobby.id) zm = { s: 1, x: 0, y: 0 };
         lob = r.j.lobby; drawBox(); if (isDM()) drawSide(); else loadNpcs();
       });
@@ -285,7 +289,7 @@
     function fogClasses() { if (!ui.box) return; ui.box.classList.toggle('fogoff', lob && lob.fogOn === false); ui.box.classList.toggle('fogprev', !!fogPrev); }
     function place(t, el) { el.style.left = (t.x * 100) + '%'; el.style.top = (t.y * 100) + '%'; el.style.width = (lob.cell * 0.9 * (lob.tokScale || 1) * (t.size || 1)) + '%'; }
     function drawBox() {
-      clear(ui.box); ui.grid = null; ui.zoom = null;
+      clear(ui.box); ui.grid = null; ui.zoom = null; ui.pop = null; shape();
       if (!lob) { npcs = []; drawNpcs(); ui.box.appendChild(h('div', { className: 'mp-empty' }, [h('p', { className: 'mono', text: curId ? 'Opening the map…' : (isDM() ? 'Add a lobby to begin.' : 'Nothing to show yet.') })])); return; }
       if (lob.image) ui.box.appendChild(h('img', { className: 'mp-img', src: lob.image, alt: '', draggable: false }));
       ui.img = ui.box.querySelector('.mp-img'); styleImg();
@@ -307,21 +311,28 @@
       if (!lob.image && isDM()) ui.box.appendChild(h('p', { className: 'mp-hint mono', text: 'Upload a map image on the right.' }));
       if (!isDM()) wrapZoom();
       fit();
+      if (popTid) { if (popTok() && popOk(popTok())) popDraw(); else popClose(); }
     }
     function styleImg() { if (!ui.img) return; ui.img.style.width = (lob.imgScale * 100) + '%'; ui.img.style.left = (lob.imgX * 100) + '%'; ui.img.style.top = (lob.imgY * 100) + '%'; }
     function tokenEl(t) {
       var e = h('div', { className: 'mp-tok' + (t.id === selTok ? ' sel' : ''), title: t.label }, [thumb(t.img, (t.label || '?').charAt(0).toUpperCase(), 'tk'), h('span', { className: 'mp-lab', text: t.label })]);
       place(t, e); e.setAttribute('data-id', t.id);
-      var rg = /^reg:([A-Za-z0-9-]+)$/.exec(String(t.src || '')); if (!isDM() && rg) { e.setAttribute('data-reg', rg[1]); e.classList.add('tap'); }
+      if (!isDM() && popOk(t)) { e.setAttribute('data-pop', t.id); e.classList.add('tap'); }
       if (isDM()) e.addEventListener('pointerdown', function (ev) { dragToken(ev, t, e); });
       return e;
     }
     function dragToken(ev, t, e) {
       ev.preventDefault(); ev.stopPropagation(); e.setPointerCapture(ev.pointerId);
       if (selTok !== t.id) { selTok = t.id; Array.prototype.forEach.call(ui.box.querySelectorAll('.mp-tok'), function (n) { n.classList.remove('sel'); }); e.classList.add('sel'); drawSide(); }
-      var move = function (m) { var r = ui.box.getBoundingClientRect(); t.x = Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)); t.y = Math.max(0, Math.min(1, (m.clientY - r.top) / r.height)); place(t, e); };
-      var up = function () {
+      var sx = ev.clientX, sy = ev.clientY, ox = t.x, oy = t.y, far = false;
+      var move = function (m) {
+        if (!far) { if (Math.abs(m.clientX - sx) + Math.abs(m.clientY - sy) < 6) return; far = true; if (popTid) popClose(); }
+        var r = ui.box.getBoundingClientRect(); t.x = Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)); t.y = Math.max(0, Math.min(1, (m.clientY - r.top) / r.height)); place(t, e);
+      };
+      var up = function (u) {
         e.removeEventListener('pointermove', move); e.removeEventListener('pointerup', up); e.removeEventListener('pointercancel', up);
+        // A tap (or a press and hold that never moved) does not move the token: it opens its stats.
+        if (!far) { t.x = ox; t.y = oy; if (u && u.type === 'pointerup' && popOk(t)) popToggle(t.id); return; }
         if (snapMode !== 'free') {
           var r = ui.box.getBoundingClientRect(), cx = lob.cell / 100, cy = cx * r.width / r.height;
           if (snapMode === 'fine') { t.x = Math.max(0, Math.min(1, Math.round(t.x / (cx / 4)) * cx / 4)); t.y = Math.max(0, Math.min(1, Math.round(t.y / (cy / 4)) * cy / 4)); }
@@ -340,7 +351,7 @@
       };
       e.addEventListener('pointermove', move); e.addEventListener('pointerup', up); e.addEventListener('pointercancel', up);
     }
-    function boxDown(ev) { if (!isDM() || !lob) return; if (paint.on) paintDown(ev); else dragImage(ev); }
+    function boxDown(ev) { if (!isDM() || !lob) return; if (ev.target.closest && ev.target.closest('.mp-pop')) return; if (popTid) popClose(); if (paint.on) paintDown(ev); else dragImage(ev); }
     function paintDown(ev) {
       ev.preventDefault(); ui.box.setPointerCapture(ev.pointerId);
       var prev = null;
@@ -378,7 +389,7 @@
       var rv = lob && lob.rv; ui.rvl = null; rvBar();
       if (!rv || !rv.on || !rv.mine || lob.fogOn === false || !(lob.fog || []).length) return;
       ui.rvl = h('div', { className: 'mp-rvl' }); ui.box.appendChild(ui.rvl);
-      var cols = Math.ceil(100 / lob.cell), rows = Math.ceil(56.25 / lob.cell), hid = {};
+      var cols = Math.ceil(100 / lob.cell), rows = Math.ceil(100 * rat() / lob.cell), hid = {};
       lob.fog.forEach(function (c) { hid[c[0] + ',' + c[1]] = 1; });
       var locked = {}; (rv.locks || []).forEach(function (c) { locked[c[0] + ',' + c[1]] = 1; });
       var seen = function (c, r) { return c >= 0 && r >= 0 && c < cols && r < rows && !hid[c + ',' + r]; };
@@ -412,6 +423,7 @@
       zm.x = Math.min(0, Math.max(W - W * zm.s, zm.x)); zm.y = Math.min(0, Math.max(H - H * zm.s, zm.y));
       ui.zoom.style.transform = 'translate(' + zm.x + 'px,' + zm.y + 'px) scale(' + zm.s + ')';
       ui.box.classList.toggle('zoomed', zm.s > 1.001); ui.box.style.setProperty('--gl', (1.2 / zm.s) + 'px'); // grid lines keep the same thickness when zoomed in
+      if (ui.pop) popPlace();
     }
     function zAt(px, py, s2) { var s = zm.s; s2 = Math.max(1, Math.min(6, s2)); zm.x = px - (px - zm.x) * s2 / s; zm.y = py - (py - zm.y) * s2 / s; zm.s = s2; zApply(); }
     function wrapZoom() {
@@ -434,14 +446,14 @@
         ev.preventDefault(); var r = ui.box.getBoundingClientRect(); zAt(ev.clientX - r.left, ev.clientY - r.top, zm.s * (ev.deltaY < 0 ? 1.2 : 1 / 1.2));
       }, { passive: false });
       ui.box.addEventListener('dblclick', function (ev) {
-        if (!lob || ev.target.closest('.mp-zc')) return;
+        if (!lob || ev.target.closest('.mp-zc') || ev.target.closest('.mp-pop')) return;
         if (zm.s > 1.001) { zm = { s: 1, x: 0, y: 0 }; zApply(); } else { var r = ui.box.getBoundingClientRect(); zAt(ev.clientX - r.left, ev.clientY - r.top, 2.5); }
       });
       ui.box.addEventListener('pointerdown', function (ev) {
-        if (!lob || ev.target.closest('.mp-zc')) return;
+        if (!lob || ev.target.closest('.mp-zc') || ev.target.closest('.mp-pop')) return;
         if (!ptrs[ev.pointerId]) count++;
         ptrs[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
-        if (count === 1) { moved = 0; var tk = ev.target.closest && ev.target.closest('.mp-tok[data-reg]'); tapTok = tk ? tk.getAttribute('data-reg') : null; var rb = ev.target.closest && ev.target.closest('.mp-rv[data-c]'); tapRv = rb ? [+rb.getAttribute('data-c'), +rb.getAttribute('data-r'), rb.getAttribute('data-l') === '1'] : null; }
+        if (count === 1) { moved = 0; var tk = ev.target.closest && ev.target.closest('.mp-tok[data-pop]'); tapTok = tk ? tk.getAttribute('data-pop') : null; var rb = ev.target.closest && ev.target.closest('.mp-rv[data-c]'); tapRv = rb ? [+rb.getAttribute('data-c'), +rb.getAttribute('data-r'), rb.getAttribute('data-l') === '1'] : null; }
         try { ui.box.setPointerCapture(ev.pointerId); } catch (e) {}
       });
       ui.box.addEventListener('pointermove', function (ev) {
@@ -461,7 +473,7 @@
         if (!ptrs[ev.pointerId]) return;
         delete ptrs[ev.pointerId]; count = Math.max(0, count - 1);
         if (count === 0 && ev.type === 'pointerup' && moved < 8) {
-          if (tapRv) rvTap(tapRv[0], tapRv[1], tapRv[2]); else if (tapTok) openNpc(tapTok);
+          if (tapRv) rvTap(tapRv[0], tapRv[1], tapRv[2]); else if (tapTok) popToggle(tapTok); else if (popTid) popClose();
           var now = Date.now(); if (!tapTok && !tapRv && now - lastTap < 300 && ev.pointerType === 'touch') { var r = ui.box.getBoundingClientRect(); if (zm.s > 1.001) { zm = { s: 1, x: 0, y: 0 }; zApply(); } else zAt(ev.clientX - r.left, ev.clientY - r.top, 2.5); lastTap = 0; } else lastTap = now;
         }
       };
@@ -510,13 +522,113 @@
       });
     }
 
+    /* ---- the stat popup: tap a token (or press and hold it) to see its HP, Armor and Initiative, and "See all" for its buffs and debuffs ----
+       The numbers come from the registry / character sheet through the server, which leaves out whatever is sealed. The headmaster's EDIT changes only this one token. */
+    function popOk(t) { return !!t && /^(player|reg):[A-Za-z0-9-]+$/.test(String(t.src || '')); }
+    function popTok() { return lob && popTid ? lob.tokens.filter(function (x) { return x.id === popTid; })[0] : null; }
+    function popStop() { if (popT) { clearInterval(popT); popT = null; } }
+    function popClose() { popStop(); popTid = null; popData = null; popFx = false; popEdit = ''; if (ui.pop) { ui.pop.remove(); ui.pop = null; } }
+    function popToggle(tid) { if (popTid === tid) { popClose(); return; } popOpen(tid); }
+    function popOpen(tid) {
+      var t = lob && lob.tokens.filter(function (x) { return x.id === tid; })[0]; if (!popOk(t)) { popClose(); return; }
+      popClose(); popTid = tid; popData = null; popDraw(); popLoad();
+      if (isDM() && G.loadStatuses && !(G.statuses || []).length) G.loadStatuses();
+      // Keeps the numbers current (a hit, a heal, a change the headmaster makes) while the popup stays open.
+      popT = setInterval(function () { if (document.hidden || popEdit || (ui.pop && /^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '') && ui.pop.contains(document.activeElement))) return; popLoad(); }, 4000);
+    }
+    function popLoad() {
+      var tid = popTid, id = lob && lob.id; if (!tid || !id) return;
+      call('map', { action: 'tok', id: id, tid: tid }).then(function (r) {
+        if (popTid !== tid || !lob || lob.id !== id) return;
+        popData = r.ok ? r.j.tok : { gone: true }; if (!popEdit) popDraw();
+      });
+    }
+    function popCommit(set) {
+      if (!lob || !popTid) return; var tid = popTid, id = lob.id;
+      call('map', { action: 'tokset', id: id, tid: tid, set: set }).then(function (r) {
+        popEdit = ''; if (popTid !== tid) return;
+        if (r.ok) popData = r.j.tok; else if (ui.status) ui.status.textContent = r.j.error || 'Could not save that.';
+        popDraw();
+      });
+    }
+    function popPlace() {
+      var el = ui.pop; if (!el || !ui.box) return;
+      var t = popTok(), te = t && ui.box.querySelector('.mp-tok[data-id="' + t.id + '"]'), b = ui.box.getBoundingClientRect(), pw = el.offsetWidth, ph = el.offsetHeight, x = b.width / 2, y = 8;
+      if (te) { var r = te.getBoundingClientRect(); x = r.left - b.left + r.width / 2; y = r.top - b.top - ph - 8; if (y < 4) y = r.bottom - b.top + 22; }
+      x = Math.max(4, Math.min(b.width - pw - 4, x - pw / 2)); y = Math.max(4, Math.min(b.height - ph - 4, y));
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+    }
+    function popDraw() {
+      if (!ui.box || !popTid) return;
+      var t = popTok(); if (!t) { popClose(); return; }
+      var d = popData, edit = !!(d && d.canEdit && !d.hidden);
+      var el = h('div', { className: 'mp-pop', role: 'dialog', 'aria-label': 'Details for ' + (t.label || 'token') });
+      var x = h('button', { type: 'button', className: 'mp-pop-x', text: '\u00D7', 'aria-label': 'Close' }); x.onclick = popClose;
+      el.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') popClose(); });
+      el.appendChild(h('div', { className: 'mp-pop-h' }, [h('b', { text: t.label || 'Token' }), x]));
+      var num = function (v, lo, hi) { var i = h('input', { type: 'number', className: 'mp-ni', min: lo, max: hi, value: v, inputMode: 'numeric' }); return i; };
+      var okb = function () { return h('button', { type: 'button', className: 'mp-pe on', text: 'OK' }); };
+      var enter = function (i, b) { i.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') b.click(); }); };
+      var editBtn = function (k) { var b = h('button', { type: 'button', className: 'mp-pe', text: 'EDIT', 'aria-label': 'Edit ' + k }); b.onclick = function () { popEdit = k; popDraw(); }; return b; };
+      var bar = function (cls, v) { var i = h('i', {}); i.style.width = (v.max > 0 ? Math.max(0, Math.min(100, v.now * 100 / v.max)) : 0) + '%'; return h('span', { className: 'mp-bar ' + cls }, [i]); };
+      var pairRow = function (k, label, cls, v, key) {
+        if (popEdit === k) {
+          var n = num(v.now, 0, 99999), m = num(v.max, 0, 99999), ok = okb(); enter(n, ok); enter(m, ok);
+          ok.onclick = function () { var o = {}; o[key] = { n: n.value, m: m.value }; popCommit(o); };
+          return h('div', { className: 'mp-pr ed' }, [h('b', { text: label }), n, h('span', { text: '/' }), m, ok]);
+        }
+        return h('div', { className: 'mp-pr' }, [h('b', { text: label }), bar(cls, v), h('span', { className: 'mp-pv', text: v.now + '/' + v.max }), edit ? editBtn(k) : null]);
+      };
+      if (!d) el.appendChild(h('p', { className: 'mp-pm', text: 'Loading…' }));
+      else if (d.gone) el.appendChild(h('p', { className: 'mp-pm', text: 'No details for this one.' }));
+      else if (d.hidden) el.appendChild(h('p', { className: 'mp-pm', text: 'Its details are hidden.' }));
+      else {
+        if (d.hp) el.appendChild(pairRow('hp', 'HP:', 'hp', d.hp, 'hp'));
+        if (d.armor) el.appendChild(pairRow('armor', 'Armor:', 'ar', d.armor, 'ar'));
+        if (d.init != null) {
+          if (popEdit === 'init') {
+            var ni = num(d.init, -99, 99), oi = okb(); enter(ni, oi); oi.onclick = function () { popCommit({ init: ni.value }); };
+            el.appendChild(h('div', { className: 'mp-pr one ed' }, [h('b', { text: 'INITIATIVE:' }), ni, oi]));
+          } else el.appendChild(h('div', { className: 'mp-pr one' }, [h('b', { text: 'INITIATIVE:' }), h('span', { className: 'mp-pv', text: String(d.init) }), edit ? editBtn('init') : null]));
+        }
+        if (d.fx) {
+          var all = h('button', { type: 'button', className: 'mp-pa', 'aria-expanded': String(popFx), text: popFx ? 'Hide' : 'See all' + (d.fx.length ? ' (' + d.fx.length + ')' : '') });
+          all.onclick = function () { popFx = !popFx; popDraw(); }; el.appendChild(all);
+          if (popFx) el.appendChild(popFxList(d, edit));
+        }
+      }
+      if (ui.pop) ui.pop.remove(); ui.pop = el; ui.box.appendChild(el); popPlace();
+    }
+    function popFxList(d, edit) {
+      var box = h('div', { className: 'mp-fxl' });
+      if (!d.fx.length) box.appendChild(h('p', { className: 'mp-pm', text: 'No buffs or debuffs.' }));
+      d.fx.forEach(function (f) {
+        var rm = null; if (edit && f.own) { rm = h('button', { type: 'button', className: 'mp-pe', text: '\u00D7', 'aria-label': 'Remove ' + f.name }); rm.onclick = function () { popCommit({ rmFx: f.id }); }; }
+        box.appendChild(h('div', { className: 'mp-fx ' + f.kind }, [h('span', { className: 'mp-fxk', text: f.kind === 'buff' ? '\u25B2' : '\u25BC', 'aria-label': f.kind === 'buff' ? 'Buff' : 'Debuff' }), h('span', {}, [h('b', { text: f.name }), f.text ? h('small', { text: f.text }) : null]), rm]));
+      });
+      if (edit) {
+        var lib = G.statuses || [], nm = h('input', { className: 'mp-ni wide', maxLength: 40, placeholder: 'Name (Poison, Shield…)', 'aria-label': 'Effect name' });
+        var kd = h('select', { className: 'mp-ni', 'aria-label': 'Buff or debuff' }, [['debuff', 'Debuff'], ['buff', 'Buff']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
+        var pick = lib.length ? h('select', { className: 'mp-ni wide', 'aria-label': 'Pick from your fixed effects' }, [h('option', { value: '', text: 'Pick from your effects…' })].concat(lib.map(function (st) { return h('option', { value: st.id, text: st.name }); }))) : null;
+        if (pick) pick.onchange = function () { var st = lib.filter(function (x) { return x.id === pick.value; })[0]; if (st) { nm.value = st.name; kd.value = st.kind; nm.setAttribute('data-text', st.desc || ''); } };
+        nm.oninput = function () { nm.removeAttribute('data-text'); };
+        var add = h('button', { type: 'button', className: 'mp-pe on', text: 'ADD' });
+        add.onclick = function () { if (!nm.value.trim()) return; popCommit({ addFx: { name: nm.value, kind: kd.value, text: nm.getAttribute('data-text') || '' } }); };
+        enter(nm, add);
+        box.appendChild(h('div', { className: 'mp-fxadd' }, [pick, nm, kd, add]));
+        box.appendChild(h('p', { className: 'mp-pm', text: 'Effects added here are labels for this token only. Change its numbers with EDIT.' }));
+        if (d.custom) { var rs = h('button', { type: 'button', className: 'mp-pa', text: 'Reset this token to its registry values' }); rs.onclick = function () { popCommit({ reset: true }); }; box.appendChild(rs); }
+      }
+      return box;
+    }
+
     /* saving (headmaster) */
     var lastEdit = 0;
     function save(now) {
       if (!lob) return; lastEdit = Date.now();
       ui.status.textContent = 'Saving…'; clearTimeout(saveT);
       saveT = setTimeout(function () {
-        var l = { id: lob.id, name: lob.name, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [], skip: lob.rv.skip || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
+        var l = { id: lob.id, name: lob.name, ratio: lob.ratio, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [], skip: lob.rv.skip || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
         if (lob._img) l.image = lob.image;
         var id = lob.id, rhN = lob.rv && lob.rv.rehide ? lob.rv.rehide.length : 0, skN = lob.rv && lob.rv.skip ? lob.rv.skip.length : 0; lastEdit = Date.now();
         call('map', { action: 'save', lobby: l }).then(function (r) {
@@ -544,7 +656,21 @@
         shrink(f, 2200, 4400000, function (d, why) { if (!d) { ui.status.textContent = why === 'gif' ? 'That GIF is too big. Use one under about 3 MB.' : 'Could not use that image.'; return; } lob.image = d; lob._img = true; drawBox(); save(true); }, 4400000);
       };
       var rm = h('button', { type: 'button', className: 'link', text: 'Remove image' }); rm.onclick = function () { lob.image = ''; lob._img = true; drawBox(); save(true); };
-      var fitb = h('button', { type: 'button', className: 'btn', text: 'Fit image to box' }); fitb.onclick = function () { lob.imgScale = 1; lob.imgX = 0; lob.imgY = 0; styleImg(); drawSide(); save(); };
+      var fitb = h('button', { type: 'button', className: 'btn', text: 'Fit image to box' });
+      fitb.onclick = function () {
+        // Cover the whole box (centred), whatever shape the box and the picture are.
+        var im = ui.img, r = rat();
+        if (im && im.naturalWidth) { var nh = im.naturalHeight / im.naturalWidth, sc = Math.max(1, r / nh); lob.imgScale = sc; lob.imgX = (1 - sc) / 2; lob.imgY = (r - sc * nh) / 2 / r; }
+        else { lob.imgScale = 1; lob.imgX = 0; lob.imgY = 0; }
+        styleImg(); drawSide(); save();
+      };
+      var shp = h('select', { 'aria-label': 'Map shape' }, SHAPES.map(function (o) { return h('option', { value: String(o[0]), text: o[1], selected: Math.abs(o[0] - rat()) < 0.01 }); }));
+      shp.onchange = function () {
+        var old = rat(), nr = Number(shp.value); if (!(nr > 0) || Math.abs(nr - old) < 0.001) return;
+        // Keep the picture, the tokens and the squares where they are on the grid when the box gets taller or shorter.
+        lob.tokens.forEach(function (t) { t.y = Math.max(0, Math.min(1, t.y * old / nr)); }); lob.imgY = lob.imgY * old / nr; lob.ratio = nr;
+        popClose(); drawBox(); drawSide(); save(true);
+      };
       var sn = h('select', { 'aria-label': 'Token snapping' }, [['square', 'Snap to squares (side by side if shared)'], ['fine', 'Fine snap (quarter squares)'], ['free', 'Free (no snap, anywhere)']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
       sn.value = snapMode; sn.onchange = function () { snapMode = sn.value; };
       var del = h('button', { type: 'button', className: 'btn', text: 'Delete lobby' });
@@ -558,6 +684,8 @@
       });
       ui.side.appendChild(h('div', { className: 'mp-card' }, [
         h('p', { className: 'mono red', text: 'Lobby' }), h('label', { className: 'fl' }, [h('span', { text: 'Name' }), name]),
+        h('label', { className: 'fl' }, [h('span', { text: 'Map shape' }), shp]),
+        note('Pick Portrait for a tall map that suits phones. Everything keeps its place on the grid when you change the shape.'),
         h('label', { className: 'fl' }, [h('span', { text: 'Map image' }), file]), h('div', { className: 'ef' }, [fitb, rm]),
         slider('Image size', 0.2, 4, 0.01, lob.imgScale, function (v) { lob.imgScale = v; styleImg(); }, save),
         slider('Square size', 3, 20, 0.1, lob.cell, function (v) { lob.cell = v; drawBoxKeepImg(); }, save),

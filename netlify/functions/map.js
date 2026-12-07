@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { getStore, connectLambda } = require('@netlify/blobs');
 const { reply, S, N, IMG, ID, needUser, parseBody, imageReply } = require('./lib/auth');
 const { view } = require('./lib/registry');
+const { maxHp, curHp } = require('./lib/fx');
 const RID = /^[a-f0-9-]{8,40}$/i;
 
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -61,9 +62,11 @@ function cleanFog(a) {
   });
   return out;
 }
-// The map box is 16 : 9, so a token's row is y * 100 * (9/16) / squareSize.
+// The map box is landscape 16 : 9 unless the headmaster chose another shape (l.ratio = height / width, e.g. 1.7778 for portrait 9 : 16),
+// so a token's row is y * 100 * ratio / squareSize.
 const K = (c) => c[0] + ',' + c[1];
-const dims = (l) => ({ cols: Math.ceil(100 / l.cell), rows: Math.ceil(56.25 / l.cell) });
+const ratioOf = (l) => (Number(l && l.ratio) > 0 ? Number(l.ratio) : 0.5625);
+const dims = (l) => ({ cols: Math.ceil(100 / l.cell), rows: Math.ceil(100 * ratioOf(l) / l.cell) });
 // Player reveals: tiles a player opened are kept apart from the headmaster's own hidden list ("fog"), so saving the map can never undo a reveal.
 const hiddenOf = (l) => { const op = new Set(((l.rv && l.rv.opened) || []).map(K)); return (l.fog || []).filter((c) => !op.has(K(c))); };
 function cleanRv(inc, old) {
@@ -99,19 +102,24 @@ async function syncSkills(l, only) {
   }
   return ch;
 }
+// Per-token stat changes the headmaster made (st) are never sent in a lobby: players get them only through the "tok" action, which checks the registry's seals.
+const stripSt = (ts) => ts.map((t) => { if (!t.st) return t; const c = Object.assign({}, t); delete c.st; return c; });
 function forPlayer(l, uid) {
   const rv = l.rv || { on: false, locks: [], players: {} }, me = rv.on && uid && rv.players[uid] ? { max: rv.players[uid].max, left: rv.players[uid].left } : null;
   const pub = { on: !!rv.on, mine: me, locks: rv.on && me ? rv.locks : [] }; // stop squares are never sent to players
   const hidden = hiddenOf(l);
-  if (l.fogOn === false || !hidden.length) return Object.assign({}, l, { fog: [], fogOn: l.fogOn !== false, rv: pub });
+  if (l.fogOn === false || !hidden.length) return Object.assign({}, l, { fog: [], fogOn: l.fogOn !== false, rv: pub, tokens: stripSt(l.tokens) });
   const hid = new Set(hidden.map(K));
-  return Object.assign({}, l, { fog: hidden, rv: pub, tokens: l.tokens.filter((t) => !hid.has(Math.floor(t.x * 100 / l.cell) + ',' + Math.floor(t.y * 100 * 0.5625 / l.cell))) });
+  return Object.assign({}, l, { fog: hidden, rv: pub, tokens: stripSt(l.tokens.filter((t) => !hid.has(Math.floor(t.x * 100 / l.cell) + ',' + Math.floor(t.y * 100 * ratioOf(l) / l.cell)))) });
 }
+const SHAPES = [0.5625, 0.75, 1, 1.3333, 1.7778]; // 16:9, 4:3, 1:1, 3:4, 9:16
 function clean(inc, old) {
+  const oldSt = {}; (old ? old.tokens : []).forEach((t) => { if (t.st) oldSt[t.id] = t.st; }); // stat changes only ever come from the "tokset" action
+  const ratio = SHAPES.find((r) => Math.abs(r - Number(inc.ratio)) < 0.01) || (inc.ratio === undefined ? ratioOf(old) : 0.5625);
   return {
     id: old ? old.id : crypto.randomUUID(),
     name: S(inc.name, 40).trim() || 'Lobby',
-    rev: Date.now(),
+    rev: Date.now(), ratio,
     cell: num(inc.cell, 2, 25, 6), tokScale: num(inc.tokScale, 0.3, 4, 1), tileAlpha: num(inc.tileAlpha, 0.1, 0.9, 0.4),
     cells: cleanCells(inc.cells),
     fog: inc.fog === undefined && old ? (old.fog || []) : cleanFog(inc.fog),
@@ -124,8 +132,57 @@ function clean(inc, old) {
       label: S(t.label, 30), img: '', src: SRC.test(String(t.src || '')) ? String(t.src) : legacySrc(t.img),
       up: typeof t.up === 'string' && t.up.length < 400000 && IMG.test(t.up) ? t.up : '',
       size: num(t.size, 0.25, 4, 1), x: num(t.x, 0, 1, 0.5), y: num(t.y, 0, 1, 0.5),
-    })),
+    })).map((t) => (oldSt[t.id] ? Object.assign(t, { st: oldSt[t.id] }) : t)),
   };
+}
+
+// ---- the stat popup on a token (HP, Armor, Initiative and buffs / debuffs) ----
+// A token's numbers come from its registry entry (NPC / monster) or its character sheet (player). The headmaster can change them for ONE token only:
+// the change is kept on that token (st), never written back to the registry, so two monsters from the same entry are two separate fighters.
+// st = { hp: {n, m}, ar: {n, m}, init, fx: [{id, kind, name, text}] }; anything missing falls back to the registry / sheet.
+const TOKSRC = /^(player|reg):([A-Za-z0-9-]{1,60})$/;
+const buffSum = (c, k) => (Array.isArray(c.buffs) ? c.buffs : []).reduce((a, x) => a + (x.stat === k ? Number(x.amt) || 0 : 0), 0);
+// A character's live buffs and debuffs, one line per effect (an item that gave several changes is one line).
+function sheetFx(c) {
+  const groups = new Map();
+  (Array.isArray(c.buffs) ? c.buffs : []).forEach((b) => {
+    const k = b.group || b.id, amt = Number(b.amt) || 0; let g = groups.get(k);
+    if (!g) { g = { id: String(b.id), own: false, kind: 'buff', name: S(b.source, 60) || 'Effect', parts: [] }; groups.set(k, g); }
+    if (b.kind === 'debuff' || amt < 0) g.kind = 'debuff';
+    let part = b.stat && b.stat !== 'Other' ? (amt > 0 ? '+' : '-') + Math.abs(amt) + ' ' + b.stat + (b.perm ? ' (permanent)' : '') : S(b.note, 120);
+    if (part.indexOf(g.name + ': ') === 0) part = part.slice(g.name.length + 2); // a status-only effect repeats its own name
+    if (part) g.parts.push(part);
+  });
+  return Array.from(groups.values()).map((g) => ({ id: g.id, own: false, kind: g.kind, name: g.name, text: g.parts.join(', ') }));
+}
+const pair = (st, base) => { const m = st && st.m != null ? st.m : base.max; let n = st && st.n != null ? st.n : (base.now == null ? m : base.now); return { now: Math.max(0, Math.min(n, m)), max: Math.max(0, m) }; };
+// What this viewer may know about one token. Returns { name, hidden } or the numbers; a field the registry keeps sealed is simply left out.
+async function tokInfo(l, t, u) {
+  const m = TOKSRC.exec(String(t.src || '')); if (!m) return null;
+  const st = t.st || {}, out = { name: t.label || '', custom: !!(t.st && (t.st.hp || t.st.ar || t.st.init != null || (t.st.fx || []).length)), canEdit: !!u.admin };
+  let base = null, fx = [], fxOk = true;
+  if (m[1] === 'player') {
+    const c = await getStore('gehenna-characters').get(m[2], { type: 'json' }).catch(() => null); if (!c) return null;
+    base = { hp: { now: curHp(c), max: maxHp(c) }, ar: { max: Math.max(0, (Number(c.armor) || 0) + buffSum(c, 'Armor')) }, init: (Number(c.initiative) || 0) + buffSum(c, 'Initiative') };
+    fx = sheetFx(c);
+  } else {
+    const e = await getStore('gehenna-registry').get(m[2], { type: 'json' }).catch(() => null); if (!e || e.type === 'player') return null;
+    if (u.admin) base = { hp: { max: Number(e.hp) || 0 }, ar: { max: Number(e.armor) || 0 }, init: Number(e.initiative) || 0 };
+    else {
+      // Players only get what the registry shows them: a sealed NPC, or an entry whose stats are not opened, gives nothing.
+      if (!e.listed) return null;
+      const v = view(e, u.id, true), has = (k) => Object.prototype.hasOwnProperty.call(v, k) && v[k] !== '';
+      base = { hp: has('hp') ? { max: Number(v.hp) || 0 } : null, ar: has('armor') ? { max: Number(v.armor) || 0 } : null, init: has('initiative') ? Number(v.initiative) || 0 : null };
+      fxOk = !v.undisclosed && !v.statsHidden;
+    }
+  }
+  if (base.hp) out.hp = pair(st.hp, base.hp);
+  if (base.ar) out.armor = pair(st.ar, base.ar);
+  if (base.init != null) out.init = st.init != null ? st.init : base.init;
+  if (fxOk) out.fx = fx.concat((Array.isArray(st.fx) ? st.fx : []).map((x) => ({ id: x.id, own: true, kind: x.kind, name: x.name, text: x.text })));
+  out.hidden = !out.hp && !out.armor && out.init == null && !out.fx;
+  if (out.hidden) { delete out.hp; delete out.armor; delete out.init; delete out.fx; }
+  return out;
 }
 
 exports.handler = async (event) => {
@@ -197,6 +254,15 @@ exports.handler = async (event) => {
       const pl = forPlayer(l, u.id);
       return reply(200, { lobby: { rev: l.rev, fog: pl.fog, tokens: pl.tokens, rv: pl.rv }, stopped: stop, message: stop ? 'You found something! You cannot reveal any more squares this turn.' : (me.left > 0 ? 'Revealed. ' + me.left + ' left this turn.' : 'Revealed. That was your last one this turn.') });
     }
+    if (b.action === 'tok') {
+      // One token's stat popup. A token a player cannot see (under hidden squares) is never answered.
+      const l = all.find((x) => x.id === String(b.id));
+      if (!l || !mine(l)) return reply(404, { error: 'You are not in that lobby.' });
+      const tid = String(b.tid || ''), seen = (u.admin ? l : forPlayer(l, u.id)).tokens.some((x) => x.id === tid);
+      const t = seen && l.tokens.find((x) => x.id === tid);
+      const info = t && await tokInfo(l, t, u);
+      return info ? reply(200, { tok: info }) : reply(404, { error: 'No details for that token.' });
+    }
     if (!u.admin) return reply(403, { error: 'Headmaster only.' });
 
     if (b.action === 'rvstate' || b.action === 'rvturn') {
@@ -211,6 +277,26 @@ exports.handler = async (event) => {
         l.rev = Date.now(); all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all);
       }
       return reply(200, { rev: l.rev, opened: l.rv.opened, players: l.rv.players, log: l.rv.log || [] });
+    }
+    if (b.action === 'tokset') {
+      // The headmaster changes ONE token's numbers or effects. The registry / sheet is never touched, and the lobby revision stays the same so players are not reloaded.
+      const l = all.find((x) => x.id === String(b.id));
+      const t = l && l.tokens.find((x) => x.id === String(b.tid || ''));
+      if (!t || !TOKSRC.test(String(t.src || ''))) return reply(404, { error: 'That token has no stats.' });
+      const st = t.st = t.st || {}, set = b.set && typeof b.set === 'object' ? b.set : {};
+      const pr = (o) => ({ n: num(o && o.n, 0, 99999, 0), m: num(o && o.m, 0, 99999, 0) });
+      if (set.reset) delete t.st;
+      if (set.hp) { const p = pr(set.hp); st.hp = { n: Math.min(p.n, p.m), m: p.m }; }
+      if (set.ar) { const p = pr(set.ar); st.ar = { n: Math.min(p.n, p.m), m: p.m }; }
+      if (set.init !== undefined) st.init = num(set.init, -99, 99, 0);
+      if (set.addFx && typeof set.addFx === 'object') {
+        const name = S(set.addFx.name, 40).trim(); st.fx = Array.isArray(st.fx) ? st.fx : [];
+        if (name && st.fx.length < 20) st.fx.push({ id: crypto.randomUUID(), kind: set.addFx.kind === 'buff' ? 'buff' : 'debuff', name, text: S(set.addFx.text, 100).trim() });
+      }
+      if (set.rmFx) st.fx = (Array.isArray(st.fx) ? st.fx : []).filter((x) => x.id !== String(set.rmFx));
+      if (t.st && !t.st.hp && !t.st.ar && t.st.init == null && !(t.st.fx || []).length) delete t.st;
+      await store.setJSON('lobbies', all);
+      return reply(200, { tok: await tokInfo(l, t, u) });
     }
     if (b.action === 'save') {
       const inc = b.lobby || {};
