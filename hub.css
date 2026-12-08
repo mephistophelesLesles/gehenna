@@ -670,3 +670,10 @@ body.gc-lock { overflow: hidden; }
 .mp-fx.buff .mp-fxk { color: #18d36b; } .mp-fx.debuff .mp-fxk { color: #ff5a5a; }
 .mp-fxadd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem; align-items: center; }
 .mp-fxadd .mp-ni.wide { grid-column: 1 / -1; }
+
+/* players moving their own token */
+.mp-box:not(.edit) .mp-tok.mine { touch-action: none; cursor: grab; z-index: 4; }
+.mp-box:not(.edit) .mp-tok.mine .hb-thumb { border-color: #fff; box-shadow: 0 0 0 2px var(--red), 0 0 12px rgba(255, 255, 255, 0.45), 0 2px 10px rgba(0, 0, 0, 0.7); }
+.mp-box:not(.edit) .mp-tok.mine.locked { cursor: not-allowed; }
+.mp-box:not(.edit) .mp-tok.mine.locked .hb-thumb { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.7); filter: grayscale(0.7); }
+.mp-turn.hm { color: var(--red); }

@@ -391,6 +391,14 @@
   .pv .stbox { border-top: 2px solid var(--red); background: var(--surface); }
   .lv-banner { margin: 0 0 0.6rem; padding: 0.55rem 0.7rem; border: 1px solid var(--red); background: rgba(200, 30, 40, 0.14); color: var(--red-hi); letter-spacing: 0.06em; }
   .stbox .lv-up { font-weight: 700; }
+  /* Skill text: the red swap button flips a skill's description between the original and the edited (D&D) form. */
+  .dnd-sw { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; padding: 0; flex: 0 0 auto; background: transparent; color: var(--red-hi); border: 1px solid var(--line); border-radius: 0; cursor: pointer; }
+  .dnd-sw svg { width: 1.1rem; height: 1.1rem; display: block; transition: transform 0.35s ease; } .dnd-sw.on svg { transform: rotate(180deg); }
+  .dnd-sw:hover { color: #fff; background: var(--red); border-color: var(--red); } .dnd-sw:focus-visible { outline: 2px solid var(--red-hi); outline-offset: 2px; }
+  .dnd-head { display: flex; align-items: center; gap: 0.6rem; min-height: 1.9rem; }
+  .dnd-head > span, .fl > .dnd-head > span { font-family: var(--f-mono); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .dnd-tag { font-style: normal; font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); }
+  @media (prefers-reduced-motion: reduce) { .dnd-sw svg { transition: none; } }
   .pv-skill { display: grid; gap: 0.5rem; padding: 0.9rem 1rem 0.9rem 1.3rem; border: 1px solid var(--line); border-left: 4px solid var(--red); background: var(--surface); }
   .pv-skill h3 { font-size: 1.5rem; line-height: 1.1; } .pv-skill > .mono:first-child { color: var(--red-hi); }
   .pv-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); } .pv-item p { flex-basis: 100%; color: var(--muted); margin: 0; }
@@ -1727,6 +1735,13 @@
     return e;
   }
   function two(btn, label, fn) { var t; btn.onclick = function () { if (btn.dataset.a) { clearTimeout(t); delete btn.dataset.a; btn.textContent = label; fn(); return; } btn.dataset.a = '1'; btn.textContent = 'Click again to confirm'; t = setTimeout(function () { delete btn.dataset.a; btn.textContent = label; }, 4000); }; }
+  // The red circular-arrows button that flips a skill's text between the original and the edited (D&D) form.
+  function swapBtn() {
+    var b = h('button', { type: 'button', className: 'dnd-sw', title: 'Switch between the original text and the edited (D&D) text' });
+    b.setAttribute('aria-label', 'Switch between the original text and the edited D&D text');
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v4h-4"/><path d="M5.5 22v-4h4"/></svg>';
+    return b;
+  }
   function copy(btn, text) { btn.onclick = function () { try { navigator.clipboard.writeText(text).then(function () { btn.textContent = 'Copied'; }, function () { btn.textContent = 'Copy blocked'; }); } catch (e) { btn.textContent = 'Copy blocked'; } }; }
   function api(body) {
     return fetch('/.netlify/functions/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, creds, body)) })
@@ -1773,6 +1788,36 @@
     var c = JSON.parse(JSON.stringify(src)), box = h('div', { className: 'ed' }); c.items = c.items || []; c.debt = c.debt || 0; if (c.level == null) c.level = 1; c.stats = c.stats || {}; ST.forEach(function (k) { c.stats[k] = c.stats[k] || { score: 0, mod: 0 }; c.stats[k].mod = modOf(c.stats[k].score); }); var statSels = []; c.armor = c.armor || 0; if (c.initiative == null) c.initiative = (c.stats && c.stats.DEX && c.stats.DEX.mod) || 0; c.size = c.size || 'Medium'; c.languages = c.languages || 'Common';
     function txt(label, o, k, rows) { var i = h(rows ? 'textarea' : 'input', { value: o[k] == null ? '' : o[k] }); if (rows) i.rows = rows; i.oninput = function () { o[k] = i.value; }; return h('label', { className: 'fl' }, [h('span', { text: label }), i]); }
     function ni(o, k) { var i = h('input', { type: 'number', value: o[k], className: 'ni' }); i.oninput = function () { o[k] = Number(i.value) || 0; }; return i; }
+    // A skill's Description. Two versions are kept: the original text and an edited (D&D) form. The red button flips between them, so there is no
+    // scrolling inside one big box. The first flip writes a starting D&D form from the skill's effect rows, which can then be changed freely.
+    function dndTemplate(sk) {
+      var L = [sk.label + (sk.name ? ': ' + sk.name : '')];
+      if (sk.cooldown) L.push('Cooldown: ' + sk.cooldown);
+      sk.effects.forEach(function (e) {
+        var f = Number(e.flat) || 0, dice = e.n + 'd' + e.d + (e.stat ? ' + ' + e.stat + ' Modifier' : '') + (f ? (f > 0 ? ' + ' : ' - ') + Math.abs(f) : '');
+        L.push(e.type + ': ' + dice);
+        if (e.note) L.push(e.note.charAt(0).toUpperCase() + e.note.slice(1));
+      });
+      if (sk.mapReveal > 0) L.push('Reveals ' + sk.mapReveal + ' map square' + (sk.mapReveal === 1 ? '' : 's') + ' per turn');
+      return L.join('\n');
+    }
+    function dndField(sk) {
+      var ta = h('textarea', { rows: 3 }), tag = h('em', { className: 'dnd-tag' }), sw = swapBtn(), rm = h('button', { type: 'button', className: 'link', text: 'Remove edited form' });
+      function sync() {
+        var ed = !!sk._edView && !!sk.dnd;
+        ta.value = ed ? sk.dnd : (sk.text || ''); ta.readOnly = false;
+        tag.textContent = ed ? '(Edited)' : (sk.dnd ? '(Original)' : '');
+        sw.classList.toggle('on', ed); sw.setAttribute('aria-pressed', String(ed)); rm.hidden = !ed;
+      }
+      ta.oninput = function () { if (sk._edView && sk.dnd != null) sk.dnd = ta.value; else sk.text = ta.value; };
+      sw.onclick = function () {
+        if (!sk._edView) { if (!sk.dnd || !sk.dnd.trim()) sk.dnd = dndTemplate(sk); sk._edView = true; } else sk._edView = false;
+        sync(); ta.focus();
+      };
+      rm.onclick = function () { sk.dnd = ''; sk._edView = false; sync(); };
+      sync();
+      return h('div', { className: 'fl' }, [h('div', { className: 'dnd-head' }, [h('span', { text: 'Description' }), tag, sw, rm]), ta]);
+    }
     function num(label, o, k) { return h('label', { className: 'fl sm' }, [h('span', { text: label }), ni(o, k)]); }
     function syncStats() { statSels.forEach(function (ss) { Array.prototype.forEach.call(ss.options, function (o) { if (o.value) o.textContent = o.value + ' (+' + modOf(c.stats[o.value].score) + ')'; }); }); }
     function draw() {
@@ -1822,7 +1867,7 @@
         var rmk = /^Skill \d+$/.test(sk.label) ? h('button', { type: 'button', className: 'link', text: 'Remove this skill' }) : null;
         if (rmk) rmk.onclick = function () { var j = c.skills.indexOf(sk); if (j >= 0) c.skills.splice(j, 1); draw(); };
         box.appendChild(h('div', { className: 'skill' }, [h('p', { className: 'mono red', text: sk.label }), rmk,
-          h('div', { className: 'g2' }, [txt('Skill name', sk, 'name'), txt('Cooldown / limit', sk, 'cooldown')]), txt('Description', sk, 'text', 3), num('Reveals map squares per turn (0 = does not reveal the map)', sk, 'mapReveal'), fx, add,
+          h('div', { className: 'g2' }, [txt('Skill name', sk, 'name'), txt('Cooldown / limit', sk, 'cooldown')]), dndField(sk), num('Reveals map squares per turn (0 = does not reveal the map)', sk, 'mapReveal'), fx, add,
           h('div', { className: 'fl' }, [h('span', { text: 'Buffs and debuffs this skill gives (optional). You apply and end them from the Effects tab.' }), GEH.fxEditor(sk.buffs = sk.buffs || [], draw)])]));
       });
       var addsk = h('button', { type: 'button', className: 'btn', text: '+ Add skill (for when they level up)' });
@@ -1918,7 +1963,7 @@
   function profile(c, into, ro) {
     var host = into || pv;
     // Keep what the viewer was doing (personal details open, last rolls, scroll position) when the sheet redraws itself after a live update.
-    var keep = host._keep = host._keep || { open: false, hist: [] }, sc0 = [];
+    var keep = host._keep = host._keep || { open: false, hist: [] }, sc0 = []; keep.dnd = keep.dnd || {};
     for (var pe = host; pe; pe = pe.parentElement) if (pe.scrollHeight > pe.clientHeight + 1) sc0.push([pe, pe.scrollTop]);
     var wy = window.scrollY; host.textContent = '';
     var canEdit = !!creds, isHm = !!creds, srcChar = c;
@@ -2024,7 +2069,17 @@
         out.appendChild(h('div', { className: 'ef' }, [b, res, e.note && h('small', { text: e.note })]));
       });
       (sk.buffs || []).forEach(function (x) { out.appendChild(h('small', { className: 'mono red', text: (x.kind === 'debuff' ? 'Debuff: ' : 'Buff: ') + (x.stat === 'Other' ? x.note : (x.kind === 'debuff' ? '-' : '+') + x.amt + ' ' + x.stat + (x.note ? ' (' + x.note + ')' : '')) + (x.perm ? ' (permanent)' : ' (until ended)') })); });
-      if (sk.text) out.appendChild(fold(sk.text, 'pre', 160));
+      if (sk.dnd && sk.dnd.trim()) {
+        // This skill has an edited (D&D) form: the red button switches between it and the original text.
+        var holder = h('div', { className: 'foldwrap' }), tagEl = h('span', { className: 'mono dnd-tag' }), sw = swapBtn();
+        var showTxt = function () {
+          var ed = !!keep.dnd[sk.label], t = ed ? sk.dnd : sk.text;
+          holder.textContent = ''; if (t) holder.appendChild(fold(t, 'pre', 160));
+          tagEl.textContent = ed ? 'Edited form' : 'Original text'; sw.classList.toggle('on', ed); sw.setAttribute('aria-pressed', String(ed));
+        };
+        sw.onclick = function () { keep.dnd[sk.label] = !keep.dnd[sk.label]; showTxt(); };
+        out.appendChild(h('div', { className: 'dnd-head' }, [tagEl, sw])); out.appendChild(holder); showTxt();
+      } else if (sk.text) out.appendChild(fold(sk.text, 'pre', 160));
       return out;
     })));
 

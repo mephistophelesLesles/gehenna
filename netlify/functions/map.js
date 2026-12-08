@@ -9,7 +9,7 @@ const { maxHp, curHp } = require('./lib/fx');
 const RID = /^[a-f0-9-]{8,40}$/i;
 
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
-const meta = (l) => ({ id: l.id, name: l.name, rev: l.rev });
+const meta = (l) => ({ id: l.id, name: l.name, rev: l.rev, tv: l.tv || 0 });
 
 // Where a token's picture comes from: a player's character, a registry entry (NPC / monster), or a world item.
 const SRC = /^(player|reg|world|custom):[A-Za-z0-9-]{1,60}$/;
@@ -104,13 +104,15 @@ async function syncSkills(l, only) {
 }
 // Per-token stat changes the headmaster made (st) are never sent in a lobby: players get them only through the "tok" action, which checks the registry's seals.
 const stripSt = (ts) => ts.map((t) => { if (!t.st) return t; const c = Object.assign({}, t); delete c.st; return c; });
+// Tells a player which token is theirs (the one standing for their own character), so their page lets them move it.
+const own = (ts, uid) => ts.map((t) => (t.src === 'player:' + uid ? Object.assign({}, t, { mine: true }) : t));
 function forPlayer(l, uid) {
   const rv = l.rv || { on: false, locks: [], players: {} }, me = rv.on && uid && rv.players[uid] ? { max: rv.players[uid].max, left: rv.players[uid].left } : null;
   const pub = { on: !!rv.on, mine: me, locks: rv.on && me ? rv.locks : [] }; // stop squares are never sent to players
   const hidden = hiddenOf(l);
-  if (l.fogOn === false || !hidden.length) return Object.assign({}, l, { fog: [], fogOn: l.fogOn !== false, rv: pub, tokens: stripSt(l.tokens) });
+  if (l.fogOn === false || !hidden.length) return Object.assign({}, l, { fog: [], fogOn: l.fogOn !== false, rv: pub, tokens: own(stripSt(l.tokens), uid) });
   const hid = new Set(hidden.map(K));
-  return Object.assign({}, l, { fog: hidden, rv: pub, tokens: stripSt(l.tokens.filter((t) => !hid.has(Math.floor(t.x * 100 / l.cell) + ',' + Math.floor(t.y * 100 * ratioOf(l) / l.cell)))) });
+  return Object.assign({}, l, { fog: hidden, rv: pub, tokens: own(stripSt(l.tokens.filter((t) => !hid.has(Math.floor(t.x * 100 / l.cell) + ',' + Math.floor(t.y * 100 * ratioOf(l) / l.cell)))), uid) });
 }
 const SHAPES = [0.5625, 0.75, 1, 1.3333, 1.7778]; // 16:9, 4:3, 1:1, 3:4, 9:16
 function clean(inc, old) {
@@ -120,6 +122,8 @@ function clean(inc, old) {
     id: old ? old.id : crypto.randomUUID(),
     name: S(inc.name, 40).trim() || 'Lobby',
     rev: Date.now(), ratio,
+    hmTurn: inc.hmTurn === undefined ? !!(old && old.hmTurn) : inc.hmTurn === true, // "Headmaster's turn": while on, players cannot move their token
+    tv: old ? old.tv || 0 : 0, // counts token moves, so players can pick up positions without downloading the whole map
     cell: num(inc.cell, 2, 25, 6), tokScale: num(inc.tokScale, 0.3, 4, 1), tileAlpha: num(inc.tileAlpha, 0.1, 0.9, 0.4),
     cells: cleanCells(inc.cells),
     fog: inc.fog === undefined && old ? (old.fog || []) : cleanFog(inc.fog),
@@ -135,6 +139,21 @@ function clean(inc, old) {
     })).map((t) => (oldSt[t.id] ? Object.assign(t, { st: oldSt[t.id] }) : t)),
   };
 }
+// A player may have moved their token after the headmaster last looked. The headmaster's copy of the map must not put it back,
+// unless the headmaster dragged that very token (inc.dragged). Returns the tokens that were kept so the headmaster's page can catch up.
+function keepPlayerMoves(next, inc, old) {
+  const kept = [], base = Number(inc.base) || 0, dragged = new Set(Array.isArray(inc.dragged) ? inc.dragged.map(String) : []);
+  const oldTok = {}; (old ? old.tokens : []).forEach((t) => { oldTok[t.id] = t; });
+  next.tokens.forEach((t) => {
+    const o = oldTok[t.id]; if (!o || !o.mvAt) return;
+    if (o.mvAt > base && !dragged.has(t.id)) { t.x = o.x; t.y = o.y; kept.push({ id: t.id, x: o.x, y: o.y }); }
+    t.mvAt = dragged.has(t.id) && o.mvAt > base ? Date.now() : o.mvAt;
+  });
+  if (dragged.size) next.tv = (next.tv || 0) + 1;
+  return kept;
+}
+// Token positions as this viewer may see them (a player never gets a token standing in a hidden square).
+const posOf = (l, u) => ({ at: Date.now(), tv: l.tv || 0, hmTurn: !!l.hmTurn, tokens: (u.admin ? l : forPlayer(l, u.id)).tokens.map((t) => ({ id: t.id, x: t.x, y: t.y })) });
 
 // ---- the stat popup on a token (HP, Armor, Initiative and buffs / debuffs) ----
 // A token's numbers come from its registry entry (NPC / monster) or its character sheet (player). The headmaster can change them for ONE token only:
@@ -216,7 +235,7 @@ exports.handler = async (event) => {
       }
       if (await syncSkills(l, u.admin ? null : u.id)) { all = all.map((x) => (x.id === l.id ? l : x)); await store.setJSON('lobbies', all); }
       const image = (await store.get('img/' + l.id)) || '';
-      return reply(200, { lobby: Object.assign({}, u.admin ? l : forPlayer(l, u.id), { image }) });
+      return reply(200, { lobby: Object.assign({}, u.admin ? l : forPlayer(l, u.id), { image, at: Date.now() }) });
     }
     if (b.action === 'npcs') {
       // The NPCs and monsters standing on this map, as a player is allowed to see them (sealed stats and undisclosed NPCs stay sealed).
@@ -263,6 +282,28 @@ exports.handler = async (event) => {
       const info = t && await tokInfo(l, t, u);
       return info ? reply(200, { tok: info }) : reply(404, { error: 'No details for that token.' });
     }
+    if (b.action === 'pos') {
+      // Cheap refresh of where the tokens stand (players call this when the move counter changed).
+      const l = all.find((x) => x.id === String(b.id));
+      if (!l || !mine(l)) return reply(404, { error: 'You are not in that lobby.' });
+      return reply(200, posOf(l, u));
+    }
+    if (b.action === 'move') {
+      // A player moves their OWN token (the one standing for their character), only when it is not the headmaster's turn,
+      // and never into a square that is still hidden or blocked (locked), and wherever they drop it is where it stays (no snapping).
+      const l = all.find((x) => x.id === String(b.id));
+      if (!l || !l.members.includes(u.id)) return reply(404, { error: 'You are not in that lobby.' });
+      if (l.hmTurn) return reply(403, { error: "It is the headmaster's turn. You cannot move right now.", hmTurn: true });
+      const t = l.tokens.find((x) => x.id === String(b.tid || ''));
+      if (!t || t.src !== 'player:' + u.id) return reply(403, { error: 'You can only move your own token.' });
+      const x = num(b.x, 0, 1, t.x), y = num(b.y, 0, 1, t.y);
+      if (l.fogOn !== false && hiddenOf(l).some((c) => c[0] === Math.floor(x * 100 / l.cell) && c[1] === Math.floor(y * 100 * ratioOf(l) / l.cell))) return reply(400, { error: 'You cannot move into a hidden square.' });
+      const sq = [Math.floor(x * 100 / l.cell), Math.floor(y * 100 * ratioOf(l) / l.cell)];
+      if (((l.rv && l.rv.locks) || []).some((c) => c[0] === sq[0] && c[1] === sq[1])) return reply(400, { error: 'That square is blocked. You cannot move there.' });
+      t.x = x; t.y = y; t.mvAt = Date.now(); l.tv = (l.tv || 0) + 1;
+      all = all.map((m) => (m.id === l.id ? l : m)); await store.setJSON('lobbies', all);
+      return reply(200, posOf(l, u));
+    }
     if (!u.admin) return reply(403, { error: 'Headmaster only.' });
 
     if (b.action === 'rvstate' || b.action === 'rvturn') {
@@ -303,6 +344,7 @@ exports.handler = async (event) => {
       const old = ID.test(String(inc.id || '')) ? all.find((x) => x.id === inc.id) : null;
       if (!old && all.length >= 20) return reply(400, { error: 'That is enough lobbies (20).' });
       const next = clean(inc, old);
+      const kept = keepPlayerMoves(next, inc, old);
       await syncSkills(next);
       await attachImages(store, next, old);
       if (typeof inc.image === 'string') {
@@ -312,7 +354,7 @@ exports.handler = async (event) => {
       }
       all = all.filter((x) => x.id !== next.id).concat([next]);
       await store.setJSON('lobbies', all);
-      return reply(200, { lobby: meta(next), lobbies: all.map(meta), tokens: next.tokens.map((t) => ({ id: t.id, img: t.img, src: t.src })) });
+      return reply(200, { lobby: meta(next), lobbies: all.map(meta), kept, tv: next.tv || 0, tokens: next.tokens.map((t) => ({ id: t.id, img: t.img, src: t.src })) });
     }
     if (b.action === 'delete') {
       all = all.filter((x) => x.id !== String(b.id));
