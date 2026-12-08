@@ -677,3 +677,9 @@ body.gc-lock { overflow: hidden; }
 .mp-box:not(.edit) .mp-tok.mine.locked { cursor: not-allowed; }
 .mp-box:not(.edit) .mp-tok.mine.locked .hb-thumb { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.7); filter: grayscale(0.7); }
 .mp-turn.hm { color: var(--red); }
+
+/* Players: "Others: hidden" removes every token but your own from the map (and from touches), and your own token gets a bigger grab area for fingers. */
+.mp-hide { margin-left: auto; }
+.mp-hide + .mp-names { margin-left: 0.4rem; }
+.mp-box.onlymine:not(.edit) .mp-tok:not(.mine) { opacity: 0; visibility: hidden; pointer-events: none; }
+.mp-box:not(.edit) .mp-tok.mine::before { content: ''; position: absolute; inset: -35%; border-radius: 50%; }

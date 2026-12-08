@@ -162,6 +162,10 @@
     var namesOff = false;
     function namesOn() { try { var v = localStorage.getItem('gehenna-map-names'); return v === null ? !namesOff : v !== '0'; } catch (e) { return !namesOff; } }
     function applyNames() { var on = namesOn(); if (ui.box) ui.box.classList.toggle('nonames', !on); if (ui.names) { ui.names.textContent = on ? 'Names: on' : 'Names: off'; ui.names.setAttribute('aria-pressed', String(on)); } }
+    // Players: hide every token except their own, so a crowded square on a phone cannot block the drag. View-only, remembered on this device.
+    var othersHidden = false;
+    function hideOn() { try { return localStorage.getItem('gehenna-map-hideothers') === '1'; } catch (e) { return othersHidden; } }
+    function applyHide() { var on = hideOn(); if (ui.box) ui.box.classList.toggle('onlymine', on); if (ui.hide) { ui.hide.textContent = on ? 'Others: hidden' : 'Others: shown'; ui.hide.setAttribute('aria-pressed', String(on)); } }
     function isDM() { return !!G.creds(); }
     function reset() { built = false; lobbies = []; curId = null; lob = null; selTok = null; npcs = []; npcOpen = {}; zm = { s: 1, x: 0, y: 0 }; popClose(); clear(root); stop(); }
     function stop() { if (timer) { clearInterval(timer); timer = null; } popStop(); }
@@ -186,11 +190,13 @@
       ui.status = h('span', { className: 'mono hb-note' });
       ui.names = h('button', { type: 'button', className: 'btn sq mp-names' });
       ui.names.onclick = function () { try { localStorage.setItem('gehenna-map-names', namesOn() ? '0' : '1'); } catch (e) { namesOff = !namesOff; } applyNames(); };
-      ui.box = h('div', { className: 'mp-box' + (isDM() ? ' edit' : '') }); applyNames();
+      ui.hide = h('button', { type: 'button', className: 'btn sq mp-hide', title: 'Hide the other tokens so you can move your own' });
+      ui.hide.onclick = function () { var on = !hideOn(); try { localStorage.setItem('gehenna-map-hideothers', on ? '1' : '0'); } catch (e) { othersHidden = on; } applyHide(); };
+      ui.box = h('div', { className: 'mp-box' + (isDM() ? ' edit' : '') }); applyNames(); if (!isDM()) applyHide();
       ui.msg = h('p', { className: 'mono hb-note' }); ui.turnbar = h('p', { className: 'mono hb-note mp-turn', role: 'status' }); ui.npcs = h('div', { className: 'mp-npcs' }); ui.rvbar = h('p', { className: 'mono hb-note', role: 'status' });
       ui.side = h('div', { className: 'mp-side' });
       root.appendChild(h('div', { className: 'hb-wrap' }, [
-        h('div', { className: 'mp-head' }, [ui.tabs, ui.names, ui.status]),
+        h('div', { className: 'mp-head' }, [ui.tabs, isDM() ? null : ui.hide, ui.names, ui.status]),
         h('div', { className: 'mp-body' }, [h('div', { className: 'mp-stage' }, [ui.box, isDM() ? null : ui.turnbar, isDM() ? null : ui.rvbar, ui.msg, isDM() ? null : ui.npcs]), isDM() ? ui.side : null]),
       ]));
       if (window.ResizeObserver) new ResizeObserver(fit).observe(ui.box); else window.addEventListener('resize', fit);
@@ -359,7 +365,7 @@
     function turnBar() {
       if (!ui.turnbar) return; var own = lob && lob.tokens.some(function (t) { return t.mine; });
       ui.turnbar.classList.toggle('hm', !!(lob && lob.hmTurn));
-      ui.turnbar.textContent = !lob || !own ? '' : (lob.hmTurn ? "Headmaster's turn: you cannot move your token right now." : 'Your turn: drag your own token to move it.');
+      ui.turnbar.textContent = !lob || !own ? '' : (lob.hmTurn ? "Headmaster's turn: you cannot move your token right now." : 'Your turn: drag your own token to move it. Hard to grab? Tap "Others" above to hide the other tokens.');
     }
     function playerDrag(ev, t, e) {
       if (!lob || lob.hmTurn || mvBusy) return;
