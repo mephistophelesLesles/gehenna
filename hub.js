@@ -323,7 +323,7 @@
     }
     function styleImg() { if (!ui.img) return; ui.img.style.width = (lob.imgScale * 100) + '%'; ui.img.style.left = (lob.imgX * 100) + '%'; ui.img.style.top = (lob.imgY * 100) + '%'; }
     function tokenEl(t) {
-      var e = h('div', { className: 'mp-tok' + (t.id === selTok ? ' sel' : ''), title: t.label }, [thumb(t.img, (t.label || '?').charAt(0).toUpperCase(), 'tk'), h('span', { className: 'mp-lab', text: t.label })]);
+      var e = h('div', { className: 'mp-tok' + (t.id === selTok ? ' sel' : '') + (t.dup ? ' dup' : ''), title: t.label }, [thumb(t.img, (t.label || '?').charAt(0).toUpperCase(), 'tk'), h('span', { className: 'mp-lab', text: t.label })]);
       place(t, e); e.setAttribute('data-id', t.id);
       if (!isDM() && popOk(t)) { e.setAttribute('data-pop', t.id); e.classList.add('tap'); }
       if (isDM()) e.addEventListener('pointerdown', function (ev) { dragToken(ev, t, e); });
@@ -693,7 +693,7 @@
       if (!lob) return; lastEdit = Date.now();
       ui.status.textContent = 'Saving…'; clearTimeout(saveT);
       saveT = setTimeout(function () {
-        var l = { id: lob.id, name: lob.name, ratio: lob.ratio, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, hmTurn: !!lob.hmTurn, base: lob.at || 0, dragged: Object.keys(dragged), rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [], skip: lob.rv.skip || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y }; }) };
+        var l = { id: lob.id, name: lob.name, ratio: lob.ratio, cell: lob.cell, tokScale: lob.tokScale || 1, tileAlpha: lob.tileAlpha || 0.4, cells: lob.cells || [], fog: lob.fog || [], fogOn: lob.fogOn !== false, hmTurn: !!lob.hmTurn, base: lob.at || 0, dragged: Object.keys(dragged), rv: lob.rv ? { on: !!lob.rv.on, locks: lob.rv.locks || [], stops: lob.rv.stops || [], players: lob.rv.players || {}, rehide: lob.rv.rehide || [], skip: lob.rv.skip || [] } : undefined, imgScale: lob.imgScale, imgX: lob.imgX, imgY: lob.imgY, members: lob.members, tokens: lob.tokens.map(function (t) { return { id: t.id, label: t.label, src: t.src, up: t.up || '', size: t.size, x: t.x, y: t.y, dup: !!t.dup }; }) };
         if (lob._img) l.image = lob.image;
         var id = lob.id, dr = l.dragged, rhN = lob.rv && lob.rv.rehide ? lob.rv.rehide.length : 0, skN = lob.rv && lob.rv.skip ? lob.rv.skip.length : 0; lastEdit = Date.now();
         call('map', { action: 'save', lobby: l }).then(function (r) {
@@ -909,7 +909,15 @@
         var rmt = h('button', { type: 'button', className: 'btn', text: 'Remove token' });
         rmt.onclick = function () { lob.tokens = lob.tokens.filter(function (x) { return x.id !== t.id; }); selTok = null; drawBox(); drawSide(); save(); };
         var sz = slider('Token size', 0.25, 4, 0.05, t.size || 1, function (v) { t.size = v; var el = ui.box.querySelector('.mp-tok[data-id="' + t.id + '"]'); if (el) place(t, el); }, save);
-        card.appendChild(h('div', { className: 'mp-sel' }, [h('p', { className: 'mono red', text: 'Selected token' }), lab, sz, rmt]));
+        var dupBtn = null;
+        if (String(t.src || '').indexOf('player:') === 0) { // a copy of a player's token: inverted colours, and only the headmaster can move it
+          dupBtn = h('button', { type: 'button', className: 'btn', text: 'Duplicate token (inverted, only you move it)' });
+          dupBtn.onclick = function () {
+            var d = { id: 't' + Date.now().toString(36) + Math.floor(Math.random() * 1000), label: ((t.label || '') + ' 2').slice(0, 30), img: t.img, src: t.src, size: t.size || 1, x: Math.min(1, (t.x || 0.5) + 0.04), y: Math.min(1, (t.y || 0.5) + 0.04), dup: true };
+            lob.tokens.push(d); selTok = d.id; drawBox(); drawSide(); save();
+          };
+        }
+        card.appendChild(h('div', { className: 'mp-sel' }, [h('p', { className: 'mono red', text: 'Selected token' }), t.dup ? h('p', { className: 'mp-hint-note', text: 'This is a duplicate. Players see it, but only you can move it.' }) : null, lab, sz, dupBtn, rmt]));
       }
       return card;
     }

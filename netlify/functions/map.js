@@ -105,7 +105,8 @@ async function syncSkills(l, only) {
 // Per-token stat changes the headmaster made (st) are never sent in a lobby: players get them only through the "tok" action, which checks the registry's seals.
 const stripSt = (ts) => ts.map((t) => { if (!t.st) return t; const c = Object.assign({}, t); delete c.st; return c; });
 // Tells a player which token is theirs (the one standing for their own character), so their page lets them move it.
-const own = (ts, uid) => ts.map((t) => (t.src === 'player:' + uid ? Object.assign({}, t, { mine: true }) : t));
+// A duplicate (dup) of a player's token is the headmaster's alone: it is never marked as the player's own and the player cannot move it.
+const own = (ts, uid) => ts.map((t) => (t.src === 'player:' + uid && !t.dup ? Object.assign({}, t, { mine: true }) : t));
 function forPlayer(l, uid) {
   const rv = l.rv || { on: false, locks: [], players: {} }, me = rv.on && uid && rv.players[uid] ? { max: rv.players[uid].max, left: rv.players[uid].left } : null;
   const pub = { on: !!rv.on, mine: me, locks: rv.on && me ? rv.locks : [] }; // stop squares are never sent to players
@@ -135,7 +136,7 @@ function clean(inc, old) {
       id: ID.test(String(t.id || '')) ? String(t.id) : crypto.randomUUID(),
       label: S(t.label, 30), img: '', src: SRC.test(String(t.src || '')) ? String(t.src) : legacySrc(t.img),
       up: typeof t.up === 'string' && t.up.length < 400000 && IMG.test(t.up) ? t.up : '',
-      size: num(t.size, 0.25, 4, 1), x: num(t.x, 0, 1, 0.5), y: num(t.y, 0, 1, 0.5),
+      size: num(t.size, 0.25, 4, 1), x: num(t.x, 0, 1, 0.5), y: num(t.y, 0, 1, 0.5), dup: t.dup === true,
     })).map((t) => (oldSt[t.id] ? Object.assign(t, { st: oldSt[t.id] }) : t)),
   };
 }
@@ -295,7 +296,7 @@ exports.handler = async (event) => {
       if (!l || !l.members.includes(u.id)) return reply(404, { error: 'You are not in that lobby.' });
       if (l.hmTurn) return reply(403, { error: "It is the headmaster's turn. You cannot move right now.", hmTurn: true });
       const t = l.tokens.find((x) => x.id === String(b.tid || ''));
-      if (!t || t.src !== 'player:' + u.id) return reply(403, { error: 'You can only move your own token.' });
+      if (!t || t.dup || t.src !== 'player:' + u.id) return reply(403, { error: 'You can only move your own token.' });
       const x = num(b.x, 0, 1, t.x), y = num(b.y, 0, 1, t.y);
       if (l.fogOn !== false && hiddenOf(l).some((c) => c[0] === Math.floor(x * 100 / l.cell) && c[1] === Math.floor(y * 100 * ratioOf(l) / l.cell))) return reply(400, { error: 'You cannot move into a hidden square.' });
       const sq = [Math.floor(x * 100 / l.cell), Math.floor(y * 100 * ratioOf(l) / l.cell)];

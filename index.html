@@ -357,6 +357,7 @@
   .pv-compact { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.8rem 1rem; align-items: center; padding: 0.9rem 1rem; border: 1px solid var(--line); background: var(--surface); }
   .pv-compact:not(:has(.pv-thumb)) { grid-template-columns: minmax(0, 1fr); }
   .pv-compact .btn { grid-column: 1 / -1; justify-self: start; }
+  .pv-pic { display: grid; gap: 0.2rem; justify-items: start; } .pv-pic .link { font-size: 0.8rem; }
   .pv-thumb { width: 64px; height: 80px; object-fit: cover; border: 1px solid var(--red); }
   .pv-vitals { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.6rem 1rem; }
   .pv-vitals span { display: block; font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--red-hi); }
@@ -2036,7 +2037,24 @@
     var inCell = field('in', 'Initiative', String(init), null, isHm, function (f) { var a = numIn(f, init, -99, 99, 'Initiative'); return function () { return { initiative: (+a.value) - fxSum('Initiative') }; }; });
     var xpBar = h('div', { className: 'vt-bar vt-xp' }, [h('i', { style: 'width:' + pct(Math.min(expRaw, expMaxRaw), expMaxRaw) + '%' })]);
     var xpCell = field('xp', 'EXP', Math.min(expRaw, expMaxRaw) + '/' + expMaxRaw, xpBar, isHm, function (f) { var a = numIn(f, expRaw, 0, 99999, 'EXP'), m = (f.appendChild(document.createTextNode('/')), numIn(f, expMaxRaw, 1, 99999, 'EXP needed')); return function () { return { exp: +a.value, expMax: +m.value }; }; });
-    w.appendChild(h('div', { className: 'pv-vit' }, [h('div', { className: 'pv-lv' }, [c.image && h('img', { src: c.image, className: 'pv-thumb', alt: '' }), h('span', { className: 'mono', text: 'Level' }), h('b', { text: String(c.level || 1) })]), h('div', { className: 'pv-vgrid' }, [hpCell, spCell, inCell, xpCell]), det.length ? tg : null]));
+    // A soul can change their own picture. It also becomes their picture in chat and on their map tokens.
+    var pic = null;
+    if (!isHm && pkey) {
+      var pf = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Choose a new picture' }), pb = h('button', { type: 'button', className: 'link', text: c.image ? 'Change picture' : 'Add picture' }), ps = h('small', { className: 'mono' });
+      pb.onclick = function () { pf.click(); };
+      pf.onchange = function () {
+        var f = pf.files && pf.files[0]; if (!f) return; ps.textContent = 'Saving…'; pb.disabled = true;
+        shrink(f, function (d) {
+          if (!d) { ps.textContent = 'Could not read that image.'; pb.disabled = false; return; }
+          fetch('/.netlify/functions/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: pkey, image: d }) })
+            .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+            .then(function (r) { pb.disabled = false; if (!r.ok || !r.j.char) { ps.textContent = r.j.error || 'Could not save.'; return; } pchar = r.j.char; profile(pchar); })
+            .catch(function () { pb.disabled = false; ps.textContent = 'Could not reach the server.'; });
+        });
+      };
+      pic = h('div', { className: 'pv-pic' }, [pf, pb, ps]);
+    }
+    w.appendChild(h('div', { className: 'pv-vit' }, [h('div', { className: 'pv-lv' }, [c.image && h('img', { src: c.image, className: 'pv-thumb', alt: '' }), pic, h('span', { className: 'mono', text: 'Level' }), h('b', { text: String(c.level || 1) })]), h('div', { className: 'pv-vgrid' }, [hpCell, spCell, inCell, xpCell]), det.length ? tg : null]));
     w.appendChild(body);
 
     var pts = Math.max(0, Math.floor(Number(c.statPoints) || 0)), canSpend = pts > 0 && !isHm && !ro && !!pkey;

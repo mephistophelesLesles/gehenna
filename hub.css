@@ -140,6 +140,8 @@
 .mp-box.painting { cursor: crosshair; }
 .mp-box.painting .mp-tok { pointer-events: none; }
 .mp-tok.sel { z-index: 5; }
+.mp-tok.dup .hb-thumb { filter: invert(1); } /* the headmaster's copy of a player's token: inverted colours */
+.mp-hint-note { margin: 0; font-size: 0.85rem; color: var(--muted); }
 .mp-sws { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .mp-sw { width: 1.9rem; height: 1.9rem; border: 2px solid var(--line); border-radius: 4px; cursor: pointer; padding: 0; }
 .mp-sw[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px var(--red); }
