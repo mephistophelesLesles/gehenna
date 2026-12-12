@@ -835,9 +835,9 @@
             <div class="field">
               <div class="label-row"><span class="label-text">Quirks <span class="mono">(up to 3)</span></span><button type="button" class="q" aria-expanded="false" aria-controls="h-quirk" aria-label="Guideline for Quirks">?</button></div>
               <div class="help" id="h-quirk" hidden><p class="mono red">Guideline</p><p>Natural talents your character learned. You can have up to 3 quirks. Only the first is needed.</p></div>
-              <input type="text" id="f-quirk1" data-key="quirk1" maxlength="80" placeholder="Quirk 1">
-              <input type="text" id="f-quirk2" data-key="quirk2" maxlength="80" placeholder="Quirk 2 (optional)" style="margin-top:0.5rem;">
-              <input type="text" id="f-quirk3" data-key="quirk3" maxlength="80" placeholder="Quirk 3 (optional)" style="margin-top:0.5rem;">
+              <input type="text" id="f-quirk1" data-key="quirk1" placeholder="Quirk 1">
+              <input type="text" id="f-quirk2" data-key="quirk2" placeholder="Quirk 2 (optional)" style="margin-top:0.5rem;">
+              <input type="text" id="f-quirk3" data-key="quirk3" placeholder="Quirk 3 (optional)" style="margin-top:0.5rem;">
             </div>
           </div>
 
@@ -1109,7 +1109,7 @@
           fields.forEach(function (f) {
             if (typeof d.v[f.dataset.key] === 'string') f.value = d.v[f.dataset.key];
           });
-          if (typeof d.v.quirk === 'string' && d.v.quirk && !d.v.quirk1) document.getElementById('f-quirk1').value = d.v.quirk.slice(0, 80);
+          if (typeof d.v.quirk === 'string' && d.v.quirk && !d.v.quirk1) document.getElementById('f-quirk1').value = d.v.quirk;
         }
         if (d && d.s) {
           var next = {}, sum = 0, ok = true;
@@ -1880,7 +1880,7 @@
       box.appendChild(addsk);
       var qs = String(c.quirk || '').split('\n').slice(0, 3); while (qs.length < 3) qs.push('');
       box.appendChild(h('div', { className: 'fl' }, [h('span', { text: 'Quirks (up to 3)' })].concat(qs.map(function (q, j) {
-        var i = h('input', { value: q, placeholder: 'Quirk ' + (j + 1), maxLength: 80 }); i.oninput = function () { qs[j] = i.value; c.quirk = qs.map(function (x) { return x.trim(); }).filter(Boolean).join('\n'); };
+        var i = h('input', { value: q, placeholder: 'Quirk ' + (j + 1) }); i.oninput = function () { qs[j] = i.value; c.quirk = qs.map(function (x) { return x.trim(); }).filter(Boolean).join('\n'); };
         return i;
       }))));
       var st = h('p', { className: 'mono' });

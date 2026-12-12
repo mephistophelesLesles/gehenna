@@ -25,11 +25,13 @@ async function nf(path, opts) {
 const newKey = () => 'GEH-' + Array.from(crypto.randomBytes(12), x => ALPH[x % 32]).join('').match(/.{4}/g).join('-');
 const hash = k => crypto.createHash('sha256').update(String(k).trim().toUpperCase()).digest('hex');
 const S = (v, n) => String(v == null ? '' : v).slice(0, n || 4000);
+// Character details (persona, destiny, skills ...) have no practical length limit. This ceiling is only a safety net against a broken or malicious request.
+const BIG = 200000, T = v => S(v, BIG);
 const N = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
 const IMG = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
 
 // At most 3 quirks, one per line.
-const quirks = v => String(v || '').split('\n').map(x => x.trim().slice(0, 100)).filter(Boolean).slice(0, 3).join('\n');
+const quirks = v => String(v || '').split('\n').map(x => x.trim().slice(0, BIG)).filter(Boolean).slice(0, 3).join('\n');
 
 // Turn the sheet text a player sent into a structured character.
 function fromSheet(d) {
@@ -54,13 +56,13 @@ function clean(c, old) {
     id: old.id, key: old.key, createdAt: old.createdAt, image: c.image ? old.image : '', buffs: Array.isArray(old.buffs) ? old.buffs : [],
     // Live vitals are changed only through vitals.js, so saving the form never overwrites them (HP now is only trimmed to the new max).
     hpNow: old.hpNow == null ? undefined : Math.min(old.hpNow, N(c.hp, 0, 9999) + (Array.isArray(old.buffs) ? old.buffs : []).reduce((a, x) => a + (x.stat === 'HP' ? Number(x.amt) || 0 : 0), 0)), exp: old.exp, expMax: old.expMax, statPoints: old.statPoints, inBattle: old.inBattle || undefined,
-    name: S(c.name, 100), gender: S(c.gender, 100), dates: S(c.dates, 200), persona: S(c.persona), destiny: S(c.destiny), karma: S(c.karma), appearance: S(c.appearance),
-    itemName: S(c.itemName, 200), itemDesc: S(c.itemDesc),
-    items: (Array.isArray(c.items) ? c.items : []).slice(0, 100).map(i => ({ name: S(i.name, 100), qty: N(i.qty, 0, 9999), desc: S(i.desc, 500), locked: !!i.locked })), debt: N(c.debt, 0, 1000000000), quirk: quirks(c.quirk), level: N(c.level == null ? 1 : c.level, 1, 99), hp: N(c.hp, 0, 9999), armor: N(c.armor, 0, 999), initiative: N(c.initiative, -99, 99), size: S(c.size, 40), languages: S(c.languages, 200), speed: N(c.speed, 0, 999),
+    name: S(c.name, 100), gender: T(c.gender), dates: T(c.dates), persona: T(c.persona), destiny: T(c.destiny), karma: T(c.karma), appearance: T(c.appearance),
+    itemName: T(c.itemName), itemDesc: T(c.itemDesc),
+    items: (Array.isArray(c.items) ? c.items : []).slice(0, 100).map(i => ({ name: T(i.name), qty: N(i.qty, 0, 9999), desc: T(i.desc), locked: !!i.locked })), debt: N(c.debt, 0, 1000000000), quirk: quirks(c.quirk), level: N(c.level == null ? 1 : c.level, 1, 99), hp: N(c.hp, 0, 9999), armor: N(c.armor, 0, 999), initiative: N(c.initiative, -99, 99), size: T(c.size), languages: T(c.languages), speed: N(c.speed, 0, 999),
     stats: ST.reduce((o, k) => { const s = (c.stats || {})[k] || {}; const sc = N(s.score, 0, 99); o[k] = { score: sc, mod: modOf(sc) }; return o; }, {}),
     skills: (Array.isArray(c.skills) ? c.skills : []).slice(0, 40).map(s => ({
-      label: S(s.label, 40), name: S(s.name, 100), text: S(s.text), dnd: S(s.dnd), cooldown: S(s.cooldown, 100), mapReveal: N(s.mapReveal, 0, 50), buffs: cleanFx(s.buffs),
-      effects: (Array.isArray(s.effects) ? s.effects : []).slice(0, 10).map(e => ({ type: TYPES.includes(e.type) ? e.type : 'Other', n: N(e.n, 0, 50), d: N(e.d, 0, 1000), flat: N(e.flat, -999, 999), stat: ST.includes(e.stat) ? e.stat : '', note: S(e.note, 200) })),
+      label: S(s.label, 40), name: T(s.name), text: T(s.text), dnd: T(s.dnd), cooldown: T(s.cooldown), mapReveal: N(s.mapReveal, 0, 50), buffs: cleanFx(s.buffs),
+      effects: (Array.isArray(s.effects) ? s.effects : []).slice(0, 10).map(e => ({ type: TYPES.includes(e.type) ? e.type : 'Other', n: N(e.n, 0, 50), d: N(e.d, 0, 1000), flat: N(e.flat, -999, 999), stat: ST.includes(e.stat) ? e.stat : '', note: T(e.note) })),
     })),
   };
 }
