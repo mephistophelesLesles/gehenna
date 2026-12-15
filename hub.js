@@ -1530,7 +1530,6 @@
       box.appendChild(h('h4', { text: q.title }));
       box.appendChild(h('p', { className: 'mono red', text: [dayName(q.day), q.kind].filter(Boolean).join(' · ') }));
       if (q.desc) box.appendChild(h('p', { className: 'pre', text: q.desc }));
-      box.appendChild(h('p', { className: 'qb-reward', text: 'Reward: ' + money(q.reward) + ' karma, split between everyone on the quest' + (q.maxParty > 1 ? ' (up to ' + q.maxParty + ' souls)' : ' (one soul only)') + '.' }));
       var mine = (q.party || []).some(function (p) { return p.id === me; });
       if (q.status === 'done') { box.appendChild(h('p', { className: 'mono red', text: 'Completed by ' + q.party.map(function (p) { return p.name; }).join(', ') + (q.paid ? ' · ' + money(q.paid) + ' karma each' : '') + '.' })); return box; }
       if (q.status === 'active') {
@@ -1550,12 +1549,6 @@
       function refresh() {
         var n = count() + 1; split.textContent = 'Party of ' + n + ' · ' + money(Math.floor(q.reward / n)) + ' karma each' + (q.reward % n ? ' (the leftover ' + (q.reward % n) + ' goes to you)' : '');
         Array.prototype.forEach.call(chips.children, function (c) { var id = c.getAttribute('data-id'); c.setAttribute('aria-pressed', String(!!picked[id])); c.disabled = !canAct || (!picked[id] && count() >= room); });
-      }
-      if (!others.length || !room) box.appendChild(note(room ? 'There is nobody else to bring yet.' : 'This quest takes one soul only.'));
-      else {
-        box.appendChild(h('p', { className: 'mono hb-note', text: 'Who comes with you? Pick up to ' + room + '. They share the reward.' }));
-        others.forEach(function (p) { var c = h('button', { type: 'button', className: 'fx-chip', text: p.name, 'data-id': p.id }); c.onclick = function () { if (picked[p.id]) delete picked[p.id]; else if (count() < room) picked[p.id] = 1; refresh(); }; chips.appendChild(c); });
-        box.appendChild(chips);
       }
       box.appendChild(split);
       take.disabled = !canAct;
