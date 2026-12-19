@@ -1,4 +1,4 @@
-// Shared helpers for the headmaster tools (map, market, chat, world).
+// Shared helpers for the headmaster tools (map, market, world ...) and the staff sign-ins.
 // The headmaster signs in with the Secret ID + Secret Key (same as admin.js); a player signs in with their soul key.
 const crypto = require('crypto');
 const { getStore } = require('@netlify/blobs');
@@ -17,19 +17,46 @@ const imgOk = (s, cap) => typeof s === 'string' && IMG.test(s) && s.length < (s.
 const ID = /^[a-zA-Z0-9-]{1,60}$/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function isAdmin(b) {
-  return !!process.env.ADMIN_PASSWORD && same(String(b.email || '').trim().toLowerCase(), ADMIN_EMAIL) && same(b.password || '', process.env.ADMIN_PASSWORD);
+// ---- Sign-ins ----
+// Four staff accounts, each with its own Secret ID + Secret Key:
+//   head       the headmaster (ADMIN_EMAIL / ADMIN_PASSWORD). Can do everything on the server.
+//   private    "Gehenna's Undisclosed Files": characters, inbox, player registry.
+//   chronicles "Gehenna's Chronicles": storyline, world, dice system, registry (players, NPCs, monsters).
+//   mammon     "Mammon's Personal Account": marketplace and quest board.
+// The three extra accounts can be changed with environment variables (PRIVATE_ID / PRIVATE_PASSWORD, CHRONICLES_ID / CHRONICLES_PASSWORD,
+// MAMMON_ID / MAMMON_PASSWORD). Without them, the defaults below are used.
+const STAFF = [
+  { role: 'private', id: () => process.env.PRIVATE_ID || 'PrivateFiles', pass: () => process.env.PRIVATE_PASSWORD || '0000' },
+  { role: 'chronicles', id: () => process.env.CHRONICLES_ID || 'PublicFiles', pass: () => process.env.CHRONICLES_PASSWORD || '0001' },
+  { role: 'mammon', id: () => process.env.MAMMON_ID || 'Mammon', pass: () => process.env.MAMMON_PASSWORD || '0002' },
+];
+// Which sign-in these credentials are: 'head', 'private', 'chronicles', 'mammon', or '' for none.
+function roleOf(b) {
+  const em = String((b && b.email) || '').trim().toLowerCase(), pw = String((b && b.password) || '');
+  if (!em && !pw) return '';
+  let found = '';
+  if (process.env.ADMIN_PASSWORD && same(em, ADMIN_EMAIL) && same(pw, process.env.ADMIN_PASSWORD)) found = 'head';
+  STAFF.forEach((s) => { if (same(em, String(s.id()).trim().toLowerCase()) && same(pw, s.pass()) && !found) found = s.role; });
+  return found;
 }
-// Returns { admin: true, id: 'hm' } or { admin: false, id: <character id> } or null.
-async function who(b) {
-  if (b.email || b.password) return isAdmin(b) ? { admin: true, id: 'hm' } : null;
+// The headmaster only (the account that can do everything).
+function isAdmin(b) { return roleOf(b) === 'head'; }
+
+// Returns { admin: true, id: 'hm', role } for the headmaster, or for a staff account that the caller lists in `roles`;
+// { admin: false, id: <character id> } for a player; or null. Inside a function, a listed staff account is treated like the headmaster,
+// so each function must say exactly which staff accounts it accepts (and limit them further if needed).
+async function who(b, roles) {
+  if (b.email || b.password) {
+    const r = roleOf(b);
+    return r === 'head' || (r && Array.isArray(roles) && roles.includes(r)) ? { admin: true, id: 'hm', role: r } : null;
+  }
   const key = String(b.key || '').trim();
   if (key.length < 10 || key.length > 40) return null;
   const id = await getStore('gehenna-keys').get(hash(key));
   return id ? { admin: false, id } : null;
 }
-async function needUser(b) {
-  const u = await who(b);
+async function needUser(b, roles) {
+  const u = await who(b, roles);
   if (!u) { await sleep(900); return null; }
   return u;
 }
@@ -49,4 +76,4 @@ function imageReply(dataUrl, maxAge) {
   return { statusCode: 200, isBase64Encoded: true, headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=' + (maxAge || 86400) }, body: m[2] };
 }
 
-module.exports = { settle, reply, S, N, IMG, imgOk, GIF_MAX, ID, sleep, isAdmin, who, needUser, karmaOf, parseBody, imageReply, hash };
+module.exports = { roleOf, settle, reply, S, N, IMG, imgOk, GIF_MAX, ID, sleep, isAdmin, who, needUser, karmaOf, parseBody, imageReply, hash };

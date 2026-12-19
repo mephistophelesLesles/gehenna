@@ -564,7 +564,6 @@
   <span class="mono">Gehenna</span>
   <nav aria-label="Sections">
     <a href="#create">Create your soul</a>
-  <a href="#ooc" id="guest-link">OOC chat</a>
   <a href="#login" id="login-link">Login</a></nav>
 </header>
 
@@ -952,7 +951,6 @@
       <button type="button" data-pane="map" aria-pressed="false">Map</button>
       <button type="button" data-pane="market" aria-pressed="false">Marketplace</button>
       <button type="button" data-pane="quest" aria-pressed="false">Quest Board</button>
-      <button type="button" data-pane="chat" aria-pressed="false">Chat</button>
       <button type="button" data-pane="note" aria-pressed="false">Notebook</button>
       <button type="button" data-pane="dice" aria-pressed="false">Dice log</button>
       <button type="button" data-pane="fx" id="nav-fx" aria-pressed="false" hidden>Effects</button>
@@ -986,7 +984,6 @@
   <section class="pane" id="pane-map" hidden aria-label="Map"></section>
   <section class="pane" id="pane-market" hidden aria-label="Marketplace"></section>
   <section class="pane" id="pane-quest" hidden aria-label="Quest Board"></section>
-  <section class="pane" id="pane-chat" hidden aria-label="Chat"></section>
   <section class="pane" id="pane-note" hidden aria-label="Notebook"></section>
   <section class="pane" id="pane-dice" hidden aria-label="Dice log"></section>
   <section class="pane" id="pane-fx" hidden aria-label="Effects"></section>
@@ -1723,7 +1720,21 @@
   var $ = function (id) { return document.getElementById(id); };
   var adm = $('adm'), login = $('adm-login'), grid = $('adm-grid'), side = $('adm-side'), main = $('adm-main'), msg = $('adm-msg'), pv = $('pl-view');
   var editing = false, liveRev = '', liveT = null, adminT = null, adminRevs = {}, busyLive = false;
-  var admQ = {}, creds = null, inbox = [], chars = [], story = [], reg = [], regSecs = [], regTpl = null, tab = 'inbox', cur = null, pchar = null, pkey = '';
+  var admQ = {}, creds = null, inbox = [], chars = [], story = [], reg = [], regSecs = [], regTpl = null, regAllowed = null, tab = 'inbox', cur = null, pchar = null, pkey = '';
+  // Which sign-in this is: 'head' (headmaster), 'private' (Gehenna's Undisclosed Files), 'chronicles' (Gehenna's Chronicles) or 'mammon' (Mammon's Personal Account).
+  // The server enforces it too; this only decides what is shown and loaded.
+  var role = '', loaded = {}, loadErr = {};
+  var TITLES = { head: 'Headmaster', private: 'Gehenna’s Undisclosed Files', chronicles: 'Gehenna’s Chronicles', mammon: 'Mammon’s Personal Account' };
+  // The tabs inside the first section, per sign-in (first one opens first).
+  var TABS = {
+    head: [['inbox', 'Inbox']],
+    private: [['chars', 'Characters'], ['inbox', 'Inbox'], ['reg', 'Registry']],
+    chronicles: [['story', 'Storyline'], ['world', 'World'], ['dice', 'Dice System'], ['reg', 'Registry']],
+    mammon: [],
+  };
+  // What each sign-in loads. The headmaster also loads Characters and the Registry in the background, because Items, Map and Effects pick from them.
+  var NEEDS = { head: ['inbox', 'chars', 'reg', 'world'], private: ['inbox', 'chars', 'reg'], chronicles: ['story', 'reg', 'world', 'dice'], mammon: [] };
+  function hasTab(t) { return (TABS[role] || []).some(function (x) { return x[0] === t; }); }
   var ST = ['STR', 'INT', 'DEX', 'WIS', 'CHA', 'CON'], TYPES = ['Damage', 'Heal', 'Shield', 'Other'];
   // Stat modifier: the D&D steps (one point per two points of score), moved so that a score of 10 gives +1, and never below 0.
   var MOD_BASE = 8;
@@ -1751,7 +1762,7 @@
   function show(m) {
     login.hidden = m !== 'login'; grid.hidden = m !== 'admin'; pv.hidden = m !== 'player';
     $('adm-out').hidden = m === 'login'; $('adm-refresh').hidden = m !== 'admin';
-    adm.classList.toggle('player', m === 'player'); $('adm-title').textContent = m === 'player' ? 'Your soul' : m === 'admin' ? 'Headmaster' : 'Login';
+    adm.classList.toggle('player', m === 'player'); $('adm-title').textContent = m === 'player' ? 'Your soul' : m === 'admin' ? (TITLES[role] || 'Headmaster') : 'Login';
     if (window.GEH && GEH.onMode) GEH.onMode(m);
   }
   function openAdm() { adm.hidden = false; document.body.style.overflow = 'hidden'; if (creds) show('admin'); else if (pchar) show('player'); else { show('login'); $('adm-email').focus(); } }
@@ -1768,7 +1779,9 @@
       acc.disabled = true; st.textContent = 'Saving…';
       api({ action: 'accept', id: it.id }).then(function (r) {
         if (!r.ok) { acc.disabled = false; st.textContent = (r.j && r.j.error) || 'Accept failed'; return; }
-        inbox = inbox.filter(function (x) { return x.id !== it.id; }); chars.push(r.j.char); tab = 'chars'; cur = r.j.char.id; render();
+        inbox = inbox.filter(function (x) { return x.id !== it.id; }); chars.push(r.j.char);
+        if (hasTab('chars')) { tab = 'chars'; cur = r.j.char.id; render(); }
+        else { cur = null; render(); main.insertBefore(h('p', { className: 'adm-empty', text: 'Saved the character. They now appear in Gehenna’s Undisclosed Files.' }), main.firstChild); }
       });
     };
     var cp = h('button', { type: 'button', className: 'btn', text: 'Copy sheet' }); copy(cp, it.sheet);
@@ -2037,7 +2050,7 @@
     var inCell = field('in', 'Initiative', String(init), null, isHm, function (f) { var a = numIn(f, init, -99, 99, 'Initiative'); return function () { return { initiative: (+a.value) - fxSum('Initiative') }; }; });
     var xpBar = h('div', { className: 'vt-bar vt-xp' }, [h('i', { style: 'width:' + pct(Math.min(expRaw, expMaxRaw), expMaxRaw) + '%' })]);
     var xpCell = field('xp', 'EXP', Math.min(expRaw, expMaxRaw) + '/' + expMaxRaw, xpBar, isHm, function (f) { var a = numIn(f, expRaw, 0, 99999, 'EXP'), m = (f.appendChild(document.createTextNode('/')), numIn(f, expMaxRaw, 1, 99999, 'EXP needed')); return function () { return { exp: +a.value, expMax: +m.value }; }; });
-    // A soul can change their own picture. It also becomes their picture in chat and on their map tokens.
+    // A soul can change their own picture. It also becomes their picture on their map tokens.
     var pic = null;
     if (!isHm && pkey) {
       var pf = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Choose a new picture' }), pb = h('button', { type: 'button', className: 'link', text: c.image ? 'Change picture' : 'Add picture' }), ps = h('small', { className: 'mono' });
@@ -2223,7 +2236,7 @@
   function regLabel(it) { return (it.section && secName(it.section) ? secName(it.section) : (KINDS[it.type] || 'Player')) + (it.isNew ? ' · Unsaved' : '') + (it.listed === false ? ' · Hidden' : '') + (it.undisclosed ? ' · Undisclosed' : '') + (it.undisclosed && it.hideImage ? ' · Appearance hidden' : '') + (it.category ? ' · ' + it.category : '') + (it.statsOpen === false ? ' · Stats sealed' : ''); }
   function newEntry(ch) {
     reg = reg.filter(function (x) { return !x.isNew; });
-    var e = { id: 'new', isNew: true, type: 'player', name: '', image: '', listed: true, undisclosed: false, hideImage: false, category: '', teaser: '', revealFields: [], revealTo: [], hp: 20, armor: 0, speed: 30, initiative: 0, size: 'Medium', languages: '', level: '', prof: 2, saves: '', senses: '', immunities: '', attacks: '', statsOpen: false, weaknesses: '', resistances: '', stats: {}, basic: '', skills: [], ultimate: '', quirks: [], karma: '', notes: '', risk: '' };
+    var e = { id: 'new', isNew: true, type: regAllowed && regAllowed.indexOf('player') < 0 ? regAllowed[0] : 'player', name: '', image: '', listed: true, undisclosed: false, hideImage: false, category: '', teaser: '', revealFields: [], revealTo: [], hp: 20, armor: 0, speed: 30, initiative: 0, size: 'Medium', languages: '', level: '', prof: 2, saves: '', senses: '', immunities: '', attacks: '', statsOpen: false, weaknesses: '', resistances: '', stats: {}, basic: '', skills: [], ultimate: '', quirks: [], karma: '', notes: '', risk: '' };
     if (ch && ch.id) {
       var sk = ch.skills || [], nm = function (x) { return (x && x.name) || ''; }, by = function (l) { return sk.filter(function (x) { return x.label === l; })[0]; };
       e.name = ch.name || ''; e.image = ch.image || ''; e.karma = ch.karma || ''; e.hp = ch.hp || 0; e.armor = ch.armor || 0; e.speed = ch.speed == null ? 30 : ch.speed; e.initiative = ch.initiative != null ? ch.initiative : ((ch.stats && ch.stats.DEX && ch.stats.DEX.mod) || 0); e.size = ch.size || 'Medium'; e.level = ch.level ? String(ch.level) : ''; e.languages = ch.languages || '';
@@ -2307,7 +2320,7 @@
     function chk(label, on, set) { var i = h('input', { type: 'checkbox', checked: !!on }); i.onchange = function () { set(i.checked); }; return h('label', { className: 'chk' }, [i, h('span', { text: label })]); }
     function draw() {
       box.textContent = '';
-      var kinds = [['player', 'Player'], ['npc', 'NPC'], ['shadow', 'Monster / Shadow']].concat(regSecs.map(function (x) { return ['sec:' + x.id, x.name + ' (category)']; }));
+      var kinds = [['player', 'Player'], ['npc', 'NPC'], ['shadow', 'Monster / Shadow']].filter(function (o) { return !regAllowed || regAllowed.indexOf(o[0]) >= 0; }).concat(regSecs.map(function (x) { return ['sec:' + x.id, x.name + ' (category)']; }));
       var curKind = c.section && secName(c.section) ? 'sec:' + c.section : c.type;
       var ts = h('select', {}, kinds.map(function (o) { return h('option', { value: o[0], text: o[1], selected: curKind === o[0] }); }));
       ts.onchange = function () {
@@ -2315,7 +2328,7 @@
         else { c.section = ''; c.type = ts.value; }
         draw();
       };
-      box.appendChild(h('div', { className: 'g2' }, [h('label', { className: 'fl' }, [h('span', { text: 'Type / category (make new categories on the left, under Registry)' }), ts]), txt('Name', c, 'name')]));
+      box.appendChild(h('div', { className: 'g2' }, [h('label', { className: 'fl' }, [h('span', { text: regAllowed ? 'Type' : 'Type / category' }), ts]), txt('Name', c, 'name')]));
       var dl = h('datalist', { id: 'cat-list' }), seenC = {};
       reg.forEach(function (x) { if (x.type === c.type && (x.section || '') === (c.section || '') && x.category && !seenC[x.category]) { seenC[x.category] = 1; dl.appendChild(h('option', { value: x.category })); } });
       var ci = h('input', { value: c.category || '', maxLength: 40, placeholder: c.type === 'player' ? 'e.g. ver1.0' : c.type === 'npc' ? 'e.g. Gehenna’s Worker' : 'e.g. S Rank' }); ci.setAttribute('list', 'cat-list'); ci.oninput = function () { c.category = ci.value; };
@@ -2543,16 +2556,18 @@
   /* ---------- Admin shell ---------- */
   function renderSide() {
     side.textContent = '';
-    var tabs = h('div', { className: 'tabs' }, [['inbox', 'Inbox (' + inbox.length + ')'], ['chars', 'Characters (' + chars.length + ')'], ['story', 'Storyline (' + story.length + ')'], ['reg', 'Registry (' + reg.length + ')'], ['world', 'World (' + GEH.worldList.length + ')'], ['dice', 'Dice System (' + diceCats.length + ')']].map(function (t) {
-      return h('button', { type: 'button', className: 'btn', text: t[1], 'aria-pressed': String(tab === t[0]), onclick: function () { tab = t[0]; cur = null; pick(); } });
+    var CNT = { inbox: function () { return inbox.length; }, chars: function () { return chars.length; }, story: function () { return story.length; }, reg: function () { return reg.length; }, world: function () { return GEH.worldList.length; }, dice: function () { return diceCats.length; } };
+    var tabs = h('div', { className: 'tabs' }, (TABS[role] || []).map(function (t) {
+      return h('button', { type: 'button', className: 'btn', text: t[1] + (loaded[t[0]] ? ' (' + CNT[t[0]]() + ')' : ''), 'aria-pressed': String(tab === t[0]), onclick: function () { tab = t[0]; cur = null; pick(); } });
     }));
+    tabs.hidden = (TABS[role] || []).length < 2; // one section only: no tab bar
     side.appendChild(tabs);
     if (tab === 'story') { var nb = h('button', { type: 'button', className: 'btn', text: '+ New chapter' }); nb.onclick = newChapter; side.appendChild(nb); }
     if (tab === 'dice') { var db = h('button', { type: 'button', className: 'btn', text: '+ New category' }); db.onclick = diceNew; side.appendChild(db); }
     if (tab === 'world') { var wb = h('button', { type: 'button', className: 'btn', text: '+ New location or item' }); wb.onclick = function () { GEH.worldNew(); }; side.appendChild(wb); }
     if (tab === 'reg') {
       var rb = h('button', { type: 'button', className: 'btn', text: '+ New entry' }); rb.onclick = newEntry; side.appendChild(rb);
-      side.appendChild(secManager());
+      if (!regAllowed) side.appendChild(secManager());
       if (chars.length) {
         var imp = h('select', { 'aria-label': 'Import a saved character' }, [h('option', { value: '', text: 'Import a saved character…' })].concat(chars.map(function (ch) { return h('option', { value: ch.id, text: ch.name || 'Unnamed' }); })));
         imp.onchange = function () { var ch = chars.filter(function (x) { return x.id === imp.value; })[0]; if (ch) newEntry(ch); };
@@ -2588,29 +2603,44 @@
   }
   function renderMain() {
     main.textContent = '';
+    if (loadErr[tab]) { main.appendChild(h('p', { className: 'adm-empty', text: loadErr[tab] })); return; }
+    if (!loaded[tab]) { main.appendChild(h('p', { className: 'adm-empty', text: 'Loading…' })); return; }
     var list = listFor(tab), it = list.filter(function (x) { return x.id === cur; })[0];
     if (!it) { main.appendChild(h('p', { className: 'adm-empty', text: list.length ? 'Pick one on the left.' : (tab === 'inbox' ? 'No sheets yet.' : tab === 'story' ? 'No chapters yet. Add one on the left.' : tab === 'reg' ? 'Nothing registered yet. Add an entry on the left.' : tab === 'world' ? 'No locations or items yet. Add one on the left.' : tab === 'dice' ? 'No categories yet. Add one on the left. Until then players see an empty page.' : 'No accepted characters yet.') })); return; }
     (tab === 'inbox' ? inboxView(it) : tab === 'story' ? storyEditor(it) : tab === 'reg' ? regEditor(it) : tab === 'world' ? GEH.worldEditor(it) : tab === 'dice' ? diceEditor(it) : editor(it)).forEach(function (n) { if (n) main.appendChild(n); });
   }
   function pick() { var list = listFor(tab); if (!list.some(function (x) { return x.id === cur; })) cur = list.length ? list[0].id : null; render(); }
   function render() { renderSide(); renderMain(); }
+  // One piece of data per tab. Each arrives on its own, so the first tab shows as soon as ITS data is here (nothing waits for the slowest request).
+  var LOADERS = {
+    inbox: function () { return api({ action: 'list' }).then(function (r) { if (r.ok) inbox = r.j.items || []; return r; }); },
+    chars: function () { return api({ action: 'chars' }).then(function (r) { if (r.ok) chars = r.j.chars || []; return r; }); },
+    story: function () { return api({ action: 'storylist' }).then(function (r) { if (r.ok) story = r.j.chapters || []; return r; }); },
+    reg: function () { return api({ action: 'reglist' }).then(function (r) { if (r.ok) { reg = r.j.entries || []; regTpl = r.j.template || null; regSecs = r.j.sections || []; regAllowed = r.j.allowed || null; } return r; }); },
+    world: function () { return GEH.worldLoad(); },
+    dice: function () { return dapi({ action: 'dlist' }).then(function (r) { if (r.ok) diceCats = r.j.cats || []; return r; }); },
+  };
+  var WHAT = { inbox: 'the inbox', chars: 'the saved characters', story: 'the storyline', reg: 'the registry', world: 'the world list', dice: 'the dice system' };
+  function arrive(name) { if (tab === name) pick(); else renderSide(); }
   function load() {
-    show('admin'); main.textContent = 'Loading…';
-    Promise.all([api({ action: 'list' }), api({ action: 'chars' }), api({ action: 'storylist' }), api({ action: 'reglist' })]).then(function (rs) {
-      var a = rs[0], b = rs[1], sl = rs[2], rl = rs[3];
-      if (!a.ok) {
-        if ((a.j.error || '').indexOf('Wrong') === 0) { creds = null; show('login'); msg.textContent = a.j.error; } else main.textContent = a.j.error || 'Something went wrong.';
-        return;
-      }
-      msg.textContent = ''; $('adm-pass').value = ''; startAdminLive();
-      inbox = a.j.items || []; chars = (b.ok && b.j.chars) || []; story = (sl.ok && sl.j.chapters) || []; reg = (rl.ok && rl.j.entries) || []; regTpl = (rl.ok && rl.j.template) || null; regSecs = (rl.ok && rl.j.sections) || []; pick();
-      GEH.worldLoad().then(function () { if (tab === 'world') render(); else renderSide(); });
-      dapi({ action: 'dlist' }).then(function (d) { if (d.ok) { diceCats = d.j.cats || []; if (tab === 'dice') render(); else renderSide(); } });
-      if (!b.ok) main.insertBefore(h('p', { className: 'adm-empty', text: 'Could not load saved characters: ' + (b.j.error || '') }), main.firstChild);
-      if (!rl.ok) main.insertBefore(h('p', { className: 'adm-empty', text: 'Could not load the registry: ' + (rl.j.error || '') }), main.firstChild);
-      if (!sl.ok) main.insertBefore(h('p', { className: 'adm-empty', text: 'Could not load the storyline: ' + (sl.j.error || '') }), main.firstChild);
-    }).catch(function () { main.textContent = 'Could not reach the server.'; });
+    var token = ++loadToken;
+    api({ action: 'hello' }).then(function (a) {
+      if (token !== loadToken) return;
+      if (!a.ok) { creds = null; show('login'); msg.textContent = (a.j && a.j.error) || 'Something went wrong.'; return; }
+      role = a.j.role || 'head'; msg.textContent = ''; $('adm-pass').value = '';
+      loaded = {}; loadErr = {}; cur = null; tab = TABS[role] && TABS[role][0] ? TABS[role][0][0] : 'inbox';
+      show('admin'); render();
+      if (role === 'head') startAdminLive(); else stopLive();
+      (NEEDS[role] || []).forEach(function (name) {
+        LOADERS[name]().then(function (r) {
+          if (token !== loadToken) return;
+          if (!r.ok) loadErr[name] = 'Could not load ' + WHAT[name] + ': ' + ((r.j && r.j.error) || 'something went wrong.'); else loaded[name] = true;
+          arrive(name);
+        });
+      });
+    }).catch(function () { if (token !== loadToken) return; creds = null; show('login'); msg.textContent = 'Could not reach the server.'; });
   }
+  var loadToken = 0;
   function submitLogin() {
     var em = $('adm-email').value.trim(), pw = $('adm-pass').value;
     if (!em || !pw) { msg.textContent = 'Enter your Secret ID and Secret Key.'; return; }
@@ -2632,7 +2662,7 @@
   $('adm-pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitLogin(); });
   $('pl-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') playerLogin(); });
   $('adm-refresh').addEventListener('click', load);
-  $('adm-out').addEventListener('click', function () { stopLive(); creds = null; pchar = null; pkey = ''; inbox = []; chars = []; story = []; reg = []; regSecs = []; GEH.worldList.length = 0; cur = null; show('login'); msg.textContent = 'Logged out.'; });
+  $('adm-out').addEventListener('click', function () { loadToken++; stopLive(); creds = null; role = ''; loaded = {}; loadErr = {}; pchar = null; pkey = ''; inbox = []; chars = []; story = []; reg = []; regSecs = []; regAllowed = null; diceCats = []; GEH.worldList.length = 0; cur = null; show('login'); msg.textContent = 'Logged out.'; });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !adm.hidden) closeAdm(); });
   /* ---------- live sync: the sheet follows the server within a second or two, no reload needed ---------- */
   var VURL = '/.netlify/functions/vitals';
@@ -2684,127 +2714,13 @@
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (r) { if (r.ok && r.j.char) { pchar = r.j.char; profile(pchar); } }).catch(function () {});
   }
-  // The bridge hub.js (Map, Marketplace, Chat, Notebook, World) uses.
+  // The bridge hub.js (Map, Marketplace, Quest Board, Notebook, World) uses.
   window.GEH = { h: h, two: two, cropper: cropper, creds: function () { return creds; }, pkey: function () { return pkey; }, pchar: function () { return pchar; },
-    chars: function () { return chars; }, reg: function () { return reg; }, story: function () { return story; }, reloadChar: reloadChar,
-    reloadChars: function () { return api({ action: 'chars' }).then(function (r) { if (r.ok && r.j.chars) { chars = r.j.chars; pick(); } }); },
+    role: function () { return pchar || pkey ? 'player' : role; }, chars: function () { return chars; }, reg: function () { return reg; }, story: function () { return story; }, reloadChar: reloadChar,
+    reloadChars: function () { if (role !== 'head' && role !== 'private') return Promise.resolve(); return api({ action: 'chars' }).then(function (r) { if (r.ok && r.j.chars) { chars = r.j.chars; pick(); } }); },
     sheetInto: function (c, el) { profile(c, el, true); },
     onSync: null, render: function () { render(); }, setCur: function (id) { cur = id; }, worldList: [], onMode: null,
     dice: { dice: dice, plain: plain, sgn: sgn, tumble: tumble, modOf: modOf, d20: function () { return { weights: D20_WEIGHTS.slice(), total: D20_TOTAL }; } } };
-})();
-</script>
-<div class="gc" id="gc" hidden role="dialog" aria-modal="true" aria-label="Guest chat, OOC room">
-  <div class="cht-main gc-main">
-    <div class="cht-top"><div class="cht-toprow">
-      <span class="cht-ico hash" aria-hidden="true">#</span>
-      <div class="cht-htext"><p class="cht-title">OOC</p><p class="cht-sub">You are here as a guest, so you can only see the OOC room.</p></div>
-      <label class="gc-nick"><span>Chatting as</span><input id="gc-nick" maxlength="24" aria-label="Your nickname" placeholder="Nickname" autocomplete="off"></label>
-      <button type="button" class="btn sq" id="gc-close">Close</button>
-    </div></div>
-    <div class="cht-log" id="gc-log" role="log" aria-live="polite"></div>
-    <div class="cht-bottom">
-      <p class="mono hb-note cht-err" id="gc-err" role="status"></p>
-      <div class="cht-compose"><div class="cht-field"><input class="cht-in" type="text" id="gc-in" maxlength="300" aria-label="Message" placeholder="Message #ooc" autocomplete="off"></div>
-        <button type="button" class="cht-sendbtn" id="gc-go" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4l17.4-8.2a.4.4 0 0 0 0-.7L3.4 3.6a.4.4 0 0 0-.6.5l2.2 6.9 8.7 1-8.7 1-2.2 6.9a.4.4 0 0 0 .6.5z" fill="currentColor"/></svg></button></div>
-    </div>
-  </div>
-</div>
-<script>
-// Guest chat: read and write in the OOC room without logging in, shown the same way as the players' chat. Talks to /.netlify/functions/guestchat.
-(function () {
-  var FN = '/.netlify/functions/', $ = function (id) { return document.getElementById(id); };
-  var box = $('gc'), log = $('gc-log'), err = $('gc-err'), nick = $('gc-nick'), inp = $('gc-in'), go = $('gc-go'), timer = null, last = '', seen = {}, pend = [], pulling = false, pullAt = 0;
-  var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-  var gid = store.get('gehenna-gid');
-  if (!/^[a-f0-9]{12}$/.test(gid || '')) { var a = new Uint8Array(6); crypto.getRandomValues(a); gid = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); store.set('gehenna-gid', gid); }
-  nick.value = store.get('gehenna-nick') || 'Guest' + Math.floor(1000 + Math.random() * 9000);
-  function post(body) {
-    body.gid = gid;
-    return fetch(FN + 'guestchat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
-      .catch(function () { return { ok: false, j: { error: 'Could not reach the server.' } }; });
-  }
-  function el(t, c, txt) { var e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; }
-  // Same name colours, pictures, day dividers and grouping as the players' chat.
-  function tint(id) { var n = 0, s = String(id); for (var i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 360; return 'hsl(' + n + ', 64%, 74%)'; }
-  function avatarUrl(from) { from = String(from); return from.indexOf('g:') === 0 ? '' : FN + 'chat?avatar=' + encodeURIComponent(from); }
-  function thumb(url, letter) {
-    var d = el('div', 'hb-thumb av msg');
-    if (url) { var i = el('img'); i.src = url; i.alt = ''; i.loading = 'lazy'; i.onerror = function () { i.remove(); d.textContent = letter; }; d.appendChild(i); } else d.textContent = letter;
-    return d;
-  }
-  function dayKey(ts) { var d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
-  function dayLabel(ts) { if (dayKey(ts) === dayKey(Date.now())) return 'Today'; if (dayKey(ts) === dayKey(Date.now() - 864e5)) return 'Yesterday'; return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }); }
-  function clock(ts) { return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
-  function draw(m) {
-    seen[m.k] = 1;
-    var prev = log.lastElementChild, dk = dayKey(m.ts), newDay = !prev || prev.getAttribute('data-day') !== dk;
-    var grouped = !newDay && prev.classList.contains('cht-msg') && prev.getAttribute('data-from') === String(m.from) && Math.abs(m.ts - Number(prev.getAttribute('data-ts'))) < 300000;
-    if (newDay) { var d = el('div', 'cht-day'); d.setAttribute('data-day', dk); d.setAttribute('role', 'separator'); d.appendChild(el('span', '', dayLabel(m.ts))); log.appendChild(d); }
-    var cont = el('div', 'cht-cont');
-    if (!grouped) {
-      var name = el('span', 'cht-name', m.name), meta = el('div', 'cht-meta'); name.style.color = tint(m.from); meta.appendChild(name);
-      if (m.tag === 'Guest') meta.appendChild(el('span', 'cht-tag mono', 'Guest'));
-      meta.appendChild(el('time', 'cht-time', clock(m.ts))); cont.appendChild(meta);
-    }
-    if (m.text) cont.appendChild(el('p', 'cht-text', m.text));
-    if (m.img) { var im = el('img', 'cht-img'); im.src = FN + 'chat?mimg=' + encodeURIComponent(m.img); im.alt = 'Shared image'; im.loading = 'lazy'; cont.appendChild(im); }
-    var row = el('div', 'cht-msg' + (grouped ? ' grouped' : ''));
-    row.setAttribute('data-from', String(m.from)); row.setAttribute('data-ts', String(m.ts)); row.setAttribute('data-day', dk); row.setAttribute('data-k', m.k);
-    var lead = grouped ? el('span', 'cht-gtime', clock(m.ts)) : thumb(avatarUrl(m.from), String(m.name || '?').charAt(0).toUpperCase());
-    if (grouped) lead.setAttribute('aria-hidden', 'true');
-    row.appendChild(lead); row.appendChild(cont); log.appendChild(row);
-  }
-  function setOn(on) { inp.disabled = nick.disabled = go.disabled = !on; }
-  function reset() { log.textContent = ''; seen = {}; last = ''; pend = []; }
-  function pull(first) {
-    if (!first && pulling && Date.now() - pullAt < 8000) return; // one refresh at a time
-    pulling = true; pullAt = Date.now();
-    post(last ? { action: 'list', after: last } : { action: 'list' }).then(function (r) {
-      pulling = false;
-      if (!r.ok) { if (first) err.textContent = r.j.error || 'Could not load the chat.'; return; }
-      var j = r.j;
-      if (j.on === false) { reset(); err.textContent = 'The headmaster has closed the guest chat for now.'; setOn(false); return; }
-      if (inp.disabled) { setOn(true); err.textContent = ''; }
-      var gone = j.deleted || [], hit = false;
-      if (gone.length) Array.prototype.forEach.call(log.querySelectorAll('.cht-msg[data-k]'), function (n) { if (gone.indexOf(n.getAttribute('data-k')) >= 0) hit = true; });
-      if (hit) { reset(); pull(true); return; } // someone's message was deleted: draw the room again so it stays tidy
-      var near = log.scrollHeight - log.scrollTop - log.clientHeight < 120 || first, empty = log.querySelector('.cht-empty');
-      (j.msgs || []).forEach(function (m) {
-        last = m.k;
-        if (m.mine) { var pi = -1; pend.forEach(function (p, i) { if (pi < 0 && p.text === m.text) pi = i; }); if (pi >= 0) { pend[pi].row.remove(); pend.splice(pi, 1); } } // the server's copy of a message still showing as Sending
-        if (!seen[m.k]) { if (empty) { empty.remove(); empty = null; } draw(m); } });
-      if (!log.children.length) { var e = el('div', 'cht-empty'); e.appendChild(el('b', '', 'Welcome to #ooc!')); e.appendChild(el('p', '', 'No messages yet. Say something.')); log.appendChild(e); }
-      if (near) log.scrollTop = log.scrollHeight;
-    });
-  }
-  // The message appears at once, dimmed with "Sending…", and turns normal when the server has it (or says "Not sent · tap to retry").
-  function send() {
-    var t = inp.value.trim(); if (!t || inp.disabled) return;
-    var n = nick.value.trim() || 'Guest'; store.set('gehenna-nick', n); err.textContent = '';
-    inp.value = ''; inp.focus();
-    var empty = log.querySelector('.cht-empty'); if (empty) empty.remove();
-    draw({ k: 'p' + Date.now(), ts: Date.now(), from: 'g:' + gid, name: n, tag: 'Guest', text: t });
-    var row = log.lastElementChild, st = el('small', 'cht-state', 'Sending…'), rec = { row: row, text: t };
-    row.querySelector('.cht-cont').appendChild(st); pend.push(rec); log.scrollTop = log.scrollHeight;
-    function go() {
-      row.classList.remove('failed'); row.classList.add('pending'); st.textContent = 'Sending…';
-      post({ action: 'send', text: t, nick: n }).then(function (r) {
-        if (!r.ok) { row.classList.remove('pending'); row.classList.add('failed'); st.textContent = (r.j.error || 'Not sent') + ' · tap to retry'; row.onclick = function () { row.onclick = null; go(); }; return; }
-        var i = pend.indexOf(rec); if (i >= 0) { pend.splice(i, 1); row.classList.remove('pending'); st.remove(); row.setAttribute('data-k', r.j.k); }
-        seen[r.j.k] = 1; pull(false);
-      });
-    }
-    go();
-  }
-  function openG() { box.hidden = false; document.body.style.overflow = 'hidden'; pull(true); clearInterval(timer); timer = setInterval(function () { if (!document.hidden) pull(false); }, 2000); inp.focus(); }
-  function closeG() { box.hidden = true; document.body.style.overflow = ''; clearInterval(timer); }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && !box.hidden) pull(false); });
-  $('guest-link').addEventListener('click', function (e) { e.preventDefault(); openG(); });
-  $('gc-close').addEventListener('click', closeG); go.addEventListener('click', send);
-  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });
-  box.addEventListener('click', function (e) { if (e.target === box) closeG(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden) closeG(); });
 })();
 </script>
 <script src="hub.js"></script>

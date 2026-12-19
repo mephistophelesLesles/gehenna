@@ -1,6 +1,6 @@
 // World registry: public list of Locations and Items, their pictures, and the headmaster's edit actions.
 const { getStore, connectLambda } = require('@netlify/blobs');
-const { reply, ID, isAdmin, sleep, parseBody, imageReply } = require('./lib/auth');
+const { reply, ID, roleOf, sleep, parseBody, imageReply } = require('./lib/auth');
 const { loadAll, pub, worldAdmin } = require('./lib/world');
 
 exports.handler = async (event) => {
@@ -14,7 +14,9 @@ exports.handler = async (event) => {
       return e && e.image ? imageReply(e.image, 86400) : reply(404, { error: 'No image' });
     }
     if (b.action && String(b.action).startsWith('w')) {
-      if (!isAdmin(b)) { await sleep(900); return reply(401, { error: 'Wrong Secret ID or Secret Key.' }); }
+      const role = roleOf(b); // the headmaster and Gehenna's Chronicles edit; Mammon's account may only read the list
+      if (!role) { await sleep(900); return reply(401, { error: 'Wrong Secret ID or Secret Key.' }); }
+      if (!(role === 'head' || role === 'chronicles' || (role === 'mammon' && b.action === 'wlist'))) return reply(403, { error: 'This account cannot do that.' });
       const r = await worldAdmin(b, store);
       return r ? reply(r[0], r[1]) : reply(400, { error: 'Unknown action' });
     }

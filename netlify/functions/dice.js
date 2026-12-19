@@ -3,7 +3,7 @@
 // Storage: one blob "cats" holds the order of categories and pages, and every picture is its own blob "p-<id>".
 const { getStore, connectLambda } = require('@netlify/blobs');
 const crypto = require('crypto');
-const { reply, ID, S, imgOk, isAdmin, sleep, parseBody, imageReply } = require('./lib/auth');
+const { reply, ID, S, imgOk, roleOf, sleep, parseBody, imageReply } = require('./lib/auth');
 
 const MAX_CATS = 14, MAX_PAGES = 40, IMG_CAP = 1200000;
 
@@ -109,7 +109,9 @@ exports.handler = async (event) => {
       return e && e.image ? imageReply(e.image, 86400) : reply(404, { error: 'No image' });
     }
     if (b.action && String(b.action).startsWith('d')) {
-      if (!isAdmin(b)) { await sleep(900); return reply(401, { error: 'Wrong Secret ID or Secret Key.' }); }
+      const role = roleOf(b); // the headmaster and Gehenna's Chronicles
+      if (!role) { await sleep(900); return reply(401, { error: 'Wrong Secret ID or Secret Key.' }); }
+      if (role !== 'head' && role !== 'chronicles') return reply(403, { error: 'This account cannot do that.' });
       const r = await adminAction(b, store);
       return r ? reply(r[0], r[1]) : reply(400, { error: 'Unknown action' });
     }

@@ -112,11 +112,15 @@ async function loadSections(sstore) {
 }
 
 // Headmaster actions. Returns [status, body], or null when the action is not a registry action.
-async function registryAdmin(b, store, sstore) {
+// `limit` (optional) is a list of entry types a staff account may see and change, e.g. ['player']. The headmaster passes nothing and can do everything.
+// A limited account never sees or edits other types, and cannot make or remove custom categories.
+async function registryAdmin(b, store, sstore, limit) {
   if (!['reglist', 'regsave', 'regdelete', 'regsecsave', 'regsecdelete'].includes(b.action)) return null;
+  const may = (t) => !limit || limit.includes(t);
+  if (limit && (b.action === 'regsecsave' || b.action === 'regsecdelete')) return [403, { error: 'Only the headmaster can change categories.' }];
   if (b.action === 'reglist') {
-    const all = await loadAll(store);
-    return [200, { entries: all.map((e) => Object.assign({}, e, { quirks: quirksOf(e) })).sort((x, y) => x.name.localeCompare(y.name)), template: TEMPLATE, sections: await loadSections(sstore) }];
+    const all = (await loadAll(store)).filter((e) => may(e.type));
+    return [200, { entries: all.map((e) => Object.assign({}, e, { quirks: quirksOf(e) })).sort((x, y) => x.name.localeCompare(y.name)), template: TEMPLATE, sections: limit ? [] : await loadSections(sstore), allowed: limit || null }];
   }
   if (b.action === 'regsecsave') {
     // Add a category, or rename / re-base an existing one. Entries already inside follow the new base.
@@ -144,11 +148,14 @@ async function registryAdmin(b, store, sstore) {
   if (b.action === 'regsave') {
     const inc = b.entry || {};
     const old = ID.test(String(inc.id || '')) ? await store.get(inc.id, { type: 'json' }) : null;
+    if (old && !may(old.type)) return [403, { error: 'You cannot change this kind of entry.' }];
     const next = clean(inc, old, await loadSections(sstore));
+    if (!may(next.type)) return [403, { error: 'You cannot save this kind of entry.' }];
     await store.setJSON(next.id, next);
     return [200, { entry: next }];
   }
   if (!ID.test(String(b.id || ''))) return [400, { error: 'Bad id' }];
+  if (limit) { const old = await store.get(b.id, { type: 'json' }); if (old && !may(old.type)) return [403, { error: 'You cannot delete this kind of entry.' }]; }
   await store.delete(b.id);
   return [200, { ok: true }];
 }

@@ -44,7 +44,7 @@ exports.handler = async (event) => {
   let b; try { b = parseBody(event); } catch (e) { return reply(400, { error: 'Bad request' }); }
   try {
     connectLambda(event);
-    const u = await needUser(b);
+    const u = await needUser(b, ['mammon']); // players, the headmaster and Mammon's Personal Account
     if (!u) return reply(401, { error: 'Sign in first.' });
     const store = getStore('gehenna-quests'), cstore = getStore('gehenna-characters');
     const board = await getBoard(store);
@@ -54,8 +54,7 @@ exports.handler = async (event) => {
     const { blobs } = await cstore.list();
     const chars = (await Promise.all(blobs.map((x) => cstore.get(x.key, { type: 'json' }).catch(() => null)))).filter((c) => c && c.id && c.name);
     const byId = {}; chars.forEach((c) => { byId[c.id] = c; });
-    const hiddenDoc = await getStore('gehenna-chat').get('hidden', { type: 'json' }).catch(() => null);
-    const hidden = new Set((hiddenDoc && hiddenDoc.ids) || []);
+    const hidden = new Set(); // (the old chat feature used to hide some souls from lists; chat is gone, so nobody is hidden)
 
     const view = () => {
       const me = u.admin ? null : byId[u.id];

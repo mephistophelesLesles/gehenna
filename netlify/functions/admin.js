@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { getStore, connectLambda } = require('@netlify/blobs');
 const { storyAdmin } = require('./lib/story');
 const { registryAdmin } = require('./lib/registry');
-const { settle } = require('./lib/auth');
+const { settle, roleOf } = require('./lib/auth');
 const { cleanFx } = require('./lib/fx');
 const API = 'https://api.netlify.com/api/v1';
 const FORM = process.env.FORM_NAME || 'gehenna-sheet';
@@ -69,18 +69,29 @@ function clean(c, old) {
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return reply(405, { error: 'POST only' });
-  if (!process.env.NETLIFY_TOKEN || !process.env.ADMIN_PASSWORD) return reply(500, { error: 'Admin is not set up yet (missing environment variables).' });
   let b; try { b = JSON.parse(event.body || '{}'); } catch (e) { return reply(400, { error: 'Bad request' }); }
-  const okEmail = same(String(b.email || '').trim().toLowerCase(), ADMIN_EMAIL);
-  const okPass = same(b.password || '', process.env.ADMIN_PASSWORD);
-  if (!(okEmail && okPass)) { await new Promise(r => setTimeout(r, 900)); return reply(401, { error: 'Wrong Secret ID or Secret Key.' }); }
+  const role = roleOf(b);
+  if (!role) {
+    if (!process.env.ADMIN_PASSWORD) return reply(500, { error: 'Admin is not set up yet (missing environment variables).' });
+    await new Promise(r => setTimeout(r, 900)); return reply(401, { error: 'Wrong Secret ID or Secret Key.' });
+  }
+  // What each sign-in may ask this function for. The headmaster can do everything; the others only their own part.
+  const ALLOWED = {
+    private: ['hello', 'list', 'accept', 'delete', 'chars', 'save', 'newkey', 'delchar', 'reglist', 'regsave', 'regdelete'],
+    chronicles: ['hello', 'storylist', 'storysave', 'storydelete', 'storymove', 'reglist', 'regsave', 'regdelete'],
+    mammon: ['hello'],
+  };
+  if (role !== 'head' && !(ALLOWED[role] || []).includes(String(b.action || ''))) return reply(403, { error: 'This account cannot do that.' });
+  // Registry kinds a staff account can see: the Undisclosed Files only the Players, the Chronicles the three (Players, NPCs, Monsters).
+  const REG_LIMIT = { private: ['player'], chronicles: ['player', 'npc', 'shadow'] }[role] || null;
+  if (b.action === 'hello') return reply(200, { role });
   try {
     connectLambda(event);
     const chars = getStore('gehenna-characters'), keys = getStore('gehenna-keys');
     const goodId = /^[a-f0-9-]{8,40}$/i.test(String(b.id || ''));
     const sr = await storyAdmin(b, getStore('gehenna-story'));
     if (sr) return reply(sr[0], sr[1]);
-    const rr = await registryAdmin(b, getStore('gehenna-registry'), getStore('gehenna-regsections'));
+    const rr = await registryAdmin(b, getStore('gehenna-registry'), getStore('gehenna-regsections'), REG_LIMIT);
     if (rr) return reply(rr[0], rr[1]);
 
     if (b.action === 'delete') {

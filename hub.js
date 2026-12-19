@@ -1,5 +1,5 @@
-/* Gehenna hub: the section tabs (Character details / Map / Marketplace / Quest Board / Chat / Notebook) shared by the headmaster and the players,
-   plus the public World registry (Locations and Items). Talks to /.netlify/functions/{map,market,chat,world}.
+/* Gehenna hub: the section tabs (Character details / Items / Map / Marketplace / Quest Board / Notebook / Dice log) shared by the headmaster, the staff accounts and the players,
+   plus the public World registry (Locations and Items). Talks to /.netlify/functions/{map,market,quests,world,...}. (There is no chat any more.)
    Relies on window.GEH, which the login script in index.html sets up. */
 (function () {
   'use strict';
@@ -130,8 +130,27 @@
     if (btns[0]) btns[0].focus();
   };
 
-  var nav = $('adm-nav'), PANES = ['char', 'items', 'map', 'market', 'quest', 'chat', 'note', 'dice', 'fx'], current = 'char', lastMode = '';
+  var nav = $('adm-nav'), PANES = ['char', 'items', 'map', 'market', 'quest', 'note', 'dice', 'fx'], current = 'char', lastMode = '';
   var modules = {};
+  // Which sections each sign-in sees, in this order. The first one opens when you log in.
+  // head = the headmaster, private = Gehenna's Undisclosed Files, chronicles = Gehenna's Chronicles, mammon = Mammon's Personal Account.
+  var ROLE_PANES = {
+    head: ['char', 'items', 'note', 'dice', 'map', 'fx'],
+    private: ['char'],
+    chronicles: ['char'],
+    mammon: ['market', 'quest'],
+    player: ['char', 'items', 'map', 'market', 'quest', 'note', 'dice'],
+  };
+  var CHAR_LABEL = { head: 'Inbox', private: 'Character details', chronicles: 'Chronicles', player: 'Character details' };
+  function roleNow() { return G.role ? G.role() : ''; }
+  function shapeNav(role) {
+    var order = ROLE_PANES[role] || [];
+    var btns = {}; Array.prototype.forEach.call(nav.querySelectorAll('button'), function (b) { btns[b.getAttribute('data-pane')] = b; });
+    order.forEach(function (p) { if (btns[p]) { btns[p].hidden = false; nav.appendChild(btns[p]); } });
+    Object.keys(btns).forEach(function (p) { if (order.indexOf(p) < 0) btns[p].hidden = true; });
+    if (btns.char) btns.char.textContent = CHAR_LABEL[role] || 'Character details';
+    nav.hidden = order.length < 2; // a single section needs no menu
+  }
   function pane(name) {
     if (modules[current] && modules[current].leave) modules[current].leave();
     current = name;
@@ -143,12 +162,12 @@
   }
   Array.prototype.forEach.call(nav.querySelectorAll('button'), function (b) { b.addEventListener('click', function () { pane(b.getAttribute('data-pane')); }); });
   G.onMode = function (m) {
-    nav.hidden = m === 'login'; var fxb = $('nav-fx'); if (fxb) fxb.hidden = m !== 'admin';
-    if (m === 'login') { stopPing(); if (modules[current] && modules[current].leave) modules[current].leave(); Object.keys(modules).forEach(function (k) { if (modules[k].reset) modules[k].reset(); }); current = 'char'; lastMode = m; return; }
-    if (m !== lastMode) { lastMode = m; pane('char'); startPing(); }
+    if (m === 'login') { nav.hidden = true; if (modules[current] && modules[current].leave) modules[current].leave(); Object.keys(modules).forEach(function (k) { if (modules[k].reset) modules[k].reset(); }); current = 'char'; lastMode = m; return; }
+    var role = roleNow(), key = m + ':' + role;
+    if (key !== lastMode) { lastMode = key; shapeNav(role); pane((ROLE_PANES[role] || ['char'])[0]); }
   };
   $('adm-refresh').addEventListener('click', function () { if (current !== 'char' && modules[current] && modules[current].enter) modules[current].enter(true); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) return; if (modules[current] && modules[current].wake) modules[current].wake(); if (lastMode && lastMode !== 'login') pollPing(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) return; if (modules[current] && modules[current].wake) modules[current].wake(); });
 
   /* ======================= MAP ======================= */
   modules.map = (function () {
@@ -869,7 +888,7 @@
       var s = h('input', { type: 'search', placeholder: 'Search ' + (tab === 'shadow' ? 'monsters' : tab === 'npc' ? 'NPCs' : 'players'), value: q, 'aria-label': 'Search tokens' }); if (tab === 'custom') s.hidden = true;
       s.oninput = function () { q = s.value; fill(); };
       function source() {
-        if (tab === 'player') return G.chars().map(function (c) { return { name: c.name || 'Unnamed', sub: 'Player', img: c.image ? FN + 'chat?avatar=' + c.id + '&v=' + (Date.parse(c.updatedAt || 0) || 0) : '', src: c.image ? 'player:' + c.id : '' }; });
+        if (tab === 'player') return G.chars().map(function (c) { return { name: c.name || 'Unnamed', sub: 'Player', img: c.image ? FN + 'avatar?avatar=' + c.id + '&v=' + (Date.parse(c.updatedAt || 0) || 0) : '', src: c.image ? 'player:' + c.id : '' }; });
         return G.reg().filter(function (e) { return e.type === tab && e.listed !== false; }).map(function (e) { return { name: e.name, sub: tab === 'npc' ? 'NPC' : 'Monster', img: e.image && !(e.type === 'npc' && e.undisclosed && e.hideImage) ? FN + 'registry?img=' + e.id + '&v=' + (Date.parse(e.updatedAt || 0) || 0) : '', src: e.image && !(e.type === 'npc' && e.undisclosed && e.hideImage) ? 'reg:' + e.id : '' }; });
       }
       function fill() {
@@ -1729,6 +1748,32 @@
       function choose(id) { markPicker(pk, id); who.value = id; drawInv(); }
       pk = charPicker(cs, choose);
       who.onchange = function () { choose(who.value); }; drawInv(); drawEveryone();
+      // Quick item: make a new item on the spot (name, optional description). It is saved in the World registry as PRIVATE (hidden from the public registry),
+      // so it can still be given, sold, used and put in the shop, but players never see it listed. Optionally hand it to the character above right away.
+      function quickItem() {
+        var qn = h('input', { placeholder: 'New item name', 'aria-label': 'New item name', maxLength: 100 }), qd = h('textarea', { rows: 2, placeholder: 'Description (optional)', 'aria-label': 'Description', maxLength: 2000 });
+        var giveBox = h('input', { type: 'checkbox', checked: true }), qmsg = h('p', { className: 'mono hb-note', role: 'status' });
+        var go2 = h('button', { type: 'button', className: 'btn primary', text: 'Create private item' });
+        go2.onclick = function () {
+          var name = qn.value.trim(); qmsg.className = 'mono hb-note';
+          if (!name) { qmsg.className = 'mono hb-note bad'; qmsg.textContent = 'Type a name first.'; return; }
+          if (G.worldList.some(function (e) { return e.kind === 'item' && String(e.name).toLowerCase() === name.toLowerCase(); })) { qmsg.className = 'mono hb-note bad'; qmsg.textContent = name + ' already exists. Use Add item above.'; return; }
+          go2.disabled = true; qmsg.textContent = 'Creating…';
+          call('world', { action: 'wsave', entry: { kind: 'item', name: name, desc: qd.value, price: 0, hidden: true, sellable: false, usable: false } }).then(function (r) {
+            go2.disabled = false;
+            if (!r.ok) { qmsg.className = 'mono hb-note bad'; qmsg.textContent = r.j.error || 'Could not create it.'; return; }
+            var n = r.j.entry; G.worldList.push(n); G.worldList.sort(function (a, b) { return a.name.localeCompare(b.name); });
+            dl.appendChild(h('option', { value: n.name }));
+            qn.value = ''; qd.value = '';
+            if (giveBox.checked && who.value) { act('hm_additem', { id: who.value, name: n.name, qty: qty.value }); qmsg.textContent = 'Created ' + n.name + ' (private).'; }
+            else qmsg.textContent = 'Created ' + n.name + ' (private). It is not in anyone’s inventory yet.';
+          });
+        };
+        return h('div', { className: 'mk-detail' }, [h('p', { className: 'mono red', text: 'Quick item' }), qn, qd,
+          h('label', { className: 'chk' }, [giveBox, h('span', { text: 'Give it to the character above (uses the quantity above)' })]),
+          h('div', { className: 'ef' }, [go2]), qmsg,
+          note('Made on the spot and kept private: it never shows on the public registry. You can edit its price, effects or visibility later in Gehenna’s Chronicles > World.')]);
+      }
       function act(action, extra) {
         out.className = 'mono hb-note'; out.textContent = 'Working…';
         call('market', Object.assign({ action: action }, extra)).then(function (r) {
@@ -1743,7 +1788,8 @@
         h('div', { className: 'mk-detail' }, [h('p', { className: 'mono red', text: 'Karma' }), h('div', { className: 'ef' }, [amt, btn('Add karma (use a minus to take it)', function () { go('hm_karma', { amount: amt.value }); })])]),
         h('div', { className: 'mk-detail' }, [h('p', { className: 'mono red', text: 'Items' }), h('div', { className: 'ef' }, [nm, dl, 'x', qty]),
           h('div', { className: 'ef' }, [btn('Add item', function () { go('hm_additem'); }), btn('Take item', function () { go('hm_takeitem'); }, true), to, btn('Give item to them', function () { go('hm_giveitem', { to: to.value }); }, true)]),
-          note('Add creates the item for the character. Take removes it. Give moves it from the character above to the one beside the Give button.')]), everyone]);
+          note('Add creates the item for the character. Take removes it. Give moves it from the character above to the one beside the Give button.')]),
+        quickItem(), everyone]);
       root.appendChild(h('div', { className: 'hb-wrap dm-split' }, [left, h('div', { className: 'dm-right' }, [out, inv])]));
     }
     return { enter: function () { msg = ''; clear(root).appendChild(note('Opening…')); if (isDM()) { (G.reloadChars ? G.reloadChars() : Promise.resolve()).then(tools); } else { mine(); } }, reset: reset };
@@ -2026,450 +2072,6 @@
       root.appendChild(h('div', { className: 'hb-wrap dm-split' }, [h('div', { className: 'dm-left' }, [tog, kind === 'char' ? pk : npcPane, wrap]), h('div', { className: 'dm-right' }, [kind === 'char' ? host : npcHost])]));
     }
     return { enter: function () { msg = ''; enter(); }, reset: reset };
-  })();
-
-  /* ---------- the unread ping: a pill under the top bar (every tab) and a dot on the Chat tab ----------
-     The unread messages live on the server, so the ping is still there after logging out and back in.
-     It goes away when the message is opened, or with the X (until something new arrives). */
-  var ping = { on: false, n: 0 }, pingT = null, banner = null, chatBtn = nav.querySelector('button[data-pane="chat"]');
-  function buildBanner() {
-    if (banner) return;
-    var bar = document.querySelector('#adm .adm-bar'); if (!bar) return;
-    var go = h('button', { type: 'button', className: 'chat-ping-go' }), x = h('button', { type: 'button', className: 'chat-ping-x', 'aria-label': 'Dismiss', text: '×' });
-    banner = h('div', { className: 'chat-ping', hidden: true, role: 'status' }, [go, x]); banner.go = go;
-    go.onclick = function () { modules.chat.focusUnread = true; pane('chat'); };
-    x.onclick = function () { ping.on = false; drawPing(); call('chat', { action: 'dismiss' }); };
-    bar.parentNode.insertBefore(banner, bar.nextSibling);
-  }
-  function drawPing() {
-    buildBanner(); if (!banner) return;
-    banner.hidden = !ping.on; banner.go.textContent = ping.n > 1 ? 'You have ' + ping.n + ' unread messages' : 'You have unread message';
-    if (chatBtn) chatBtn.classList.toggle('has-ping', ping.on);
-  }
-  function setPing(on, n) { ping.on = !!on; ping.n = n || 0; drawPing(); }
-  function pollPing() { if (!authBody()) return; call('chat', { action: 'ping' }).then(function (r) { if (r.ok) setPing(r.j.ping, r.j.n); }); }
-  function startPing() { stopPing(); pollPing(); pingT = setInterval(function () { if (!document.hidden) pollPing(); }, 6000); }
-  function stopPing() { clearInterval(pingT); pingT = null; setPing(false, 0); }
-
-  /* ======================= CHAT ======================= */
-  // Rooms (OOC, RP), private messages, group chats and NPC chats.
-  modules.chat = (function () {
-    var root = $('pane-chat'), ui = {}, built = false, me = null, members = [], byId = {}, contactIds = [], unread = {}, threads = [], groups = [], npcs = [], hiddenIds = [];
-    var guestOn = true, cur = { kind: 'ooc' }, mode = 'chat', lastKey = '', timer = null, mtimer = null, recent = [], recentNpc = [], editing = false, seen = {}, pending = [], info = null, mod = null;
-    // On a phone the chat works like Discord: first the list of chats, then one full-screen conversation with a back arrow.
-    var screen = 'list', pushed = false, collapsed = {}, lockedAdm = false, MQ = window.matchMedia ? window.matchMedia('(max-width: 52rem)') : null;
-    function isDM() { return !!G.creds(); }
-    function isMobile() { return !!(MQ && MQ.matches); }
-    function lockAdm(on) { var a = $('adm'); if (!a) return; if (on) { a.style.overflow = 'hidden'; lockedAdm = true; } else if (lockedAdm) { a.style.overflow = ''; lockedAdm = false; } }
-    // The keyboard shrinks the visible area: keep the conversation (and the text box) inside what is really visible.
-    function fitView() {
-      if (!ui.main) return; var vv = window.visualViewport;
-      if (isMobile() && screen === 'conv' && vv) { ui.main.style.height = Math.round(vv.height) + 'px'; ui.main.style.transform = 'translateY(' + Math.round(vv.offsetTop) + 'px)'; }
-      else { ui.main.style.height = ''; ui.main.style.transform = ''; }
-    }
-    function syncScreen() { if (ui.wrap) ui.wrap.classList.toggle('show-conv', screen === 'conv'); lockAdm(isMobile() && screen === 'conv' && !root.hidden); fitView(); }
-    function goConv() { screen = 'conv'; if (isMobile() && !pushed) { try { history.pushState({ cht: 1 }, ''); pushed = true; } catch (e) {} } syncScreen(); }
-    function toList() { screen = 'list'; mode = 'chat'; if (ui.gset) ui.gset.hidden = true; syncScreen(); setHead(); drawSide(); refreshMembers(); }
-    function back() { if (pushed) history.back(); else toList(); } // the phone's own back button does the same thing
-    window.addEventListener('popstate', function () { if (!pushed) return; pushed = false; if (screen === 'conv' && built && !root.hidden && isMobile()) toList(); });
-    if (window.visualViewport) { window.visualViewport.addEventListener('resize', fitView); window.visualViewport.addEventListener('scroll', fitView); }
-    if (MQ && MQ.addEventListener) MQ.addEventListener('change', function () { if (built) { syncScreen(); drawSide(); } });
-    function reset() { built = false; clear(root); stop(); lockAdm(false); me = null; members = []; byId = {}; contactIds = []; unread = {}; threads = []; groups = []; npcs = []; hiddenIds = []; recent = []; recentNpc = []; cur = { kind: 'ooc' }; mode = 'chat'; lastKey = ''; seen = {}; pending = []; info = null; editing = false; screen = 'list'; collapsed = {}; ui = {}; }
-    function stop() { clearInterval(timer); clearInterval(mtimer); timer = mtimer = null; }
-    function body(extra) {
-      var b = cur.kind === 'ooc' || cur.kind === 'rp' ? { channel: cur.kind } : cur.kind === 'pm' ? { with: cur.id } : cur.kind === 'gc' ? { gid: cur.id } : isDM() ? { npc: cur.id, with: cur.pid } : { npc: cur.id };
-      return Object.assign(b, extra || {});
-    }
-    function keyOf(c) { return c.kind === 'pm' ? c.id : c.kind === 'gc' ? 'gc:' + c.id : c.kind === 'npc' ? 'npc:' + c.id + (isDM() ? ':' + c.pid : '') : ''; }
-    function npcById(id) { var r = null; npcs.forEach(function (n) { if (n.id === id) r = n; }); if (!r && info && info.npc && info.npc.id === id) r = info.npc; return r; }
-    function groupById(id) { var r = null; groups.forEach(function (g) { if (g.id === id) r = g; }); return r; }
-    function nameOf(id) { return (byId[id] && byId[id].name) || '?'; }
-
-    function enter() {
-      if (!built) { clear(root).appendChild(note('Opening the chat…')); }
-      call('chat', { action: 'members' }).then(function (r) {
-        if (!r.ok) { clear(root).appendChild(note(r.j.error || 'Could not open the chat.')); return; }
-        take(r.j); if (!built) { build(); }
-        if (mod.focusUnread) { mod.focusUnread = false; var u = firstUnread(); if (u) { cur = u; mode = 'chat'; screen = 'conv'; } }
-        if (isMobile() && screen === 'list') { mode = 'chat'; syncScreen(); setHead(); drawSide(); }
-        else { drawSide(); open(cur); }
-        stop(); timer = setInterval(function () { if (!document.hidden) fetchNew(); }, 2000); mtimer = setInterval(function () { if (!document.hidden) refreshMembers(); }, 12000);
-      });
-    }
-    function take(j) {
-      if (j.guestOn !== undefined) { guestOn = j.guestOn !== false; if (ui.gon) setGuestBtn(); }
-      me = j.me; members = j.members; contactIds = j.contactIds || []; unread = j.unread || {}; threads = j.threads || []; groups = j.groups || []; npcs = j.npcs || []; hiddenIds = j.hidden || hiddenIds;
-      byId = {}; members.forEach(function (m) { byId[m.id] = m; });
-      if (info && info.people) Object.keys(info.people).forEach(function (id) { if (!byId[id]) byId[id] = info.people[id]; });
-      if (j.ping !== undefined) setPing(j.ping, j.n);
-    }
-    function sig() { return JSON.stringify([unread, members.length, threads, groups, npcs.map(function (n) { return n.id + n.name; }), hiddenIds]); }
-    function refreshMembers() { call('chat', { action: 'members' }).then(function (r) { if (!r.ok || !built) return; var was = sig(); take(r.j); if (was !== sig() && !editing && mode !== 'manage') { drawSide(); if (mode === 'chat') setHead(); } }); }
-    // The conversation the ping points at.
-    function firstUnread() {
-      var out = null;
-      Object.keys(unread).forEach(function (k) {
-        if (out) return; var p = k.split(':');
-        if (p.length === 1 && byId[k] && contactIds.indexOf(k) >= 0) out = { kind: 'pm', id: k };
-        else if (p[0] === 'gc' && groupById(p[1])) out = { kind: 'gc', id: p[1] };
-        else if (p[0] === 'npc' && npcById(p[1])) out = isDM() ? (p[2] && byId[p[2]] ? { kind: 'npc', id: p[1], pid: p[2] } : null) : { kind: 'npc', id: p[1], pid: me };
-      });
-      return out;
-    }
-
-    var ICON_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    var ICON_SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4l17.4-8.2a.4.4 0 0 0 0-.7L3.4 3.6a.4.4 0 0 0-.6.5l2.2 6.9 8.7 1-8.7 1-2.2 6.9a.4.4 0 0 0 .6.5z" fill="currentColor"/></svg>';
-    var ICON_OPTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g></svg>';
-    function build() {
-      clear(root); built = true;
-      ui.side = h('div', { className: 'cht-side' }); ui.log = h('div', { className: 'cht-log', 'aria-live': 'polite' }); ui.head = h('h3', { className: 'cht-title' });
-      ui.sub = h('p', { className: 'cht-sub', hidden: true }); ui.hico = h('span', { className: 'cht-hico', hidden: true });
-      ui.back = h('button', { type: 'button', className: 'cht-back', 'aria-label': 'Back to the chat list' }); ui.back.innerHTML = ICON_BACK; ui.back.onclick = back;
-      ui.gbtn = h('button', { type: 'button', className: 'cht-gbtn', 'aria-label': 'Group settings', title: 'Group settings', hidden: true }); ui.gbtn.innerHTML = ICON_OPTS;
-      ui.gbtn.onclick = function () { ui.gset.hidden = !ui.gset.hidden; if (!ui.gset.hidden) drawGset(); };
-      ui.gon = h('button', { type: 'button', className: 'btn sq cht-guest', hidden: true });
-      ui.gon.onclick = function () { ui.gon.disabled = true; call('chat', { action: 'guestset', on: !guestOn }).then(function (r) { ui.gon.disabled = false; if (r.ok) { guestOn = r.j.guestOn !== false; setGuestBtn(); } }); };
-      ui.gset = h('div', { className: 'cht-gset', hidden: true });
-      ui.in = h('input', { type: 'text', className: 'cht-in', maxLength: 500, placeholder: 'Message', autocomplete: 'off', enterKeyHint: 'send', 'aria-label': 'Message' });
-      ui.file = h('input', { type: 'file', accept: 'image/*', hidden: true });
-      ui.attach = h('button', { type: 'button', className: 'cht-attach', 'aria-label': 'Add an image', text: '+' }); ui.attach.onclick = function () { ui.file.click(); };
-      ui.send = h('button', { type: 'button', className: 'cht-sendbtn', 'aria-label': 'Send' }); ui.send.innerHTML = ICON_SEND;
-      ui.prev = h('div', { className: 'cht-prev', hidden: true }); ui.pend = null;
-      ui.err = h('p', { className: 'mono hb-note cht-err' });
-      ui.file.onchange = function () {
-        var f = ui.file.files && ui.file.files[0]; if (!f) return; ui.err.textContent = 'Preparing image…';
-        shrink(f, 720, 170000, function (d, why) { if (!d) { ui.err.textContent = why === 'gif' ? 'That GIF is too big. Use one under about 430 KB.' : 'Could not use that image.'; return; } ui.pend = d; showPrev(d); ui.err.textContent = ''; ui.in.focus(); }, 580000);
-        ui.file.value = '';
-      };
-      ui.send.onclick = send; ui.in.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });
-      ui.in.addEventListener('focus', function () { setTimeout(function () { ui.log.scrollTop = ui.log.scrollHeight; }, 250); });
-      ui.cmp = h('div', { className: 'cht-compose' }, [ui.attach, h('div', { className: 'cht-field' }, [ui.in]), ui.send, ui.file]);
-      ui.wnote = h('p', { className: 'cht-watch', hidden: true, text: 'Read only. You can see this chat, but you are not in it.' });
-      ui.top = h('div', { className: 'cht-top' }, [h('div', { className: 'cht-toprow' }, [ui.back, ui.hico, h('div', { className: 'cht-htext' }, [ui.head, ui.sub]), ui.gon, ui.gbtn]), ui.gset]);
-      ui.main = h('div', { className: 'cht-main' }, [ui.top, ui.log, h('div', { className: 'cht-bottom' }, [ui.prev, ui.err, ui.cmp, ui.wnote])]);
-      ui.wrap = h('div', { className: 'hb-wrap cht' + (screen === 'conv' ? ' show-conv' : '') }, [ui.side, ui.main]);
-      root.appendChild(ui.wrap);
-      mod.ui = ui;
-    }
-    function showPrev(d) {
-      clear(ui.prev); ui.prev.hidden = !d; if (!d) return;
-      var x = h('button', { type: 'button', className: 'cht-prev-x', 'aria-label': 'Remove the image', text: '×' }); x.onclick = function () { ui.pend = null; showPrev(null); };
-      ui.prev.appendChild(h('span', { className: 'cht-prev-img' }, [h('img', { src: d, alt: 'Image ready to send' }), x]));
-    }
-    function avatar(m, cls) { return thumb(m && m.avatar, (m && m.name || '?').charAt(0).toUpperCase(), 'av ' + (cls || '')); }
-    // Every soul gets a name colour of their own, like roles do on Discord.
-    function tint(id) { var n = 0, s = String(id); for (var i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 360; return 'hsl(' + n + ', 64%, 74%)'; }
-    function hueOf(s) { var n = 0; s = String(s); for (var i = 0; i < s.length; i++) n = (n * 37 + s.charCodeAt(i)) % 360; return n; }
-    function groupIcon(g) { var i = h('span', { className: 'cht-ico grp', text: String(g && g.name || '?').charAt(0).toUpperCase() }); i.style.background = 'hsl(' + hueOf(g && g.id) + ', 42%, 30%)'; return i; }
-    function hashIcon() { return h('span', { className: 'cht-ico hash', text: '#', 'aria-hidden': 'true' }); }
-
-    /* ----- the chat list (the left column on a computer, the first screen on a phone) ----- */
-    function row(o) {
-      var b = h('button', { type: 'button', className: 'cht-row' + (o.count ? ' unread' : ''), 'aria-pressed': String(!!o.active) }, [
-        o.icon, h('span', { className: 'cht-rname', text: o.label }), o.tag ? h('span', { className: 'cht-tag mono', text: o.tag }) : null,
-        o.count ? h('span', { className: 'cht-badge', 'aria-label': o.count + ' new', text: o.count > 99 ? '99+' : String(o.count) }) : null
-      ]);
-      b.onclick = o.fn; return b;
-    }
-    // A group of rows with a title you can fold away (a + at the end starts something new).
-    function category(key, title, rows, total, add, addLabel, empty) {
-      var open = !collapsed[key];
-      var t = h('button', { type: 'button', className: 'cht-cat-t', 'aria-expanded': String(open) }, [h('span', { className: 'cht-car', 'aria-hidden': 'true', text: '›' }), h('span', { text: title }), !open && total ? h('span', { className: 'cht-badge sm', text: String(total) }) : null]);
-      var head = h('div', { className: 'cht-cat' }, [t]);
-      if (add) { var a = h('button', { type: 'button', className: 'cht-cat-add', 'aria-label': addLabel, title: addLabel, text: '+' }); a.onclick = add; head.appendChild(a); }
-      var list = h('div', { className: 'cht-cat-list', hidden: !open }, rows.length ? rows : [h('p', { className: 'cht-none', text: empty || 'Nothing here yet.' })]);
-      t.onclick = function () { collapsed[key] = open; drawSide(); };
-      return h('div', { className: 'cht-sect' }, [head, list]);
-    }
-    function pmList() {
-      var ids = [];
-      function add(id) { if (id && id !== me && ids.indexOf(id) < 0 && byId[id] && contactIds.indexOf(id) >= 0) ids.push(id); }
-      Object.keys(unread).forEach(function (k) { if (k.indexOf(':') < 0) add(k); });
-      threads.forEach(function (t) { if (t.indexOf('u:') === 0) add(t.slice(2)); });
-      recent.forEach(add); return ids;
-    }
-    function npcItems() {
-      var out = [], dup = {};
-      function add(nid, pid) { var k = nid + '|' + pid; if (dup[k] || !npcById(nid) || (isDM() && !byId[pid])) return; dup[k] = 1; out.push({ nid: nid, pid: pid }); }
-      Object.keys(unread).forEach(function (k) { var p = k.split(':'); if (p[0] !== 'npc') return; if (isDM() && p.length === 3) add(p[1], p[2]); else if (!isDM() && p.length === 2) add(p[1], me); });
-      threads.forEach(function (t) { var p = t.split(':'); if (p[0] !== 'n') return; if (isDM() && p.length === 3) add(p[1], p[2]); else if (!isDM() && p.length === 2) add(p[1], me); });
-      recentNpc.forEach(function (x) { add(x.nid, x.pid); });
-      return out;
-    }
-    function drawSide() {
-      if (!ui.side) return;
-      clear(ui.side);
-      var meM = byId[me] || { name: isDM() ? 'Headmaster' : '?' };
-      if (isDM()) meM = byId.hm || meM;
-      ui.side.appendChild(h('div', { className: 'cht-me' }, [avatar(meM, 'lg'), h('div', { className: 'cht-me-t' }, [h('b', { text: meM.name }), h('small', { className: 'mono', text: isDM() ? 'Headmaster' : 'You' })])]));
-      if (isDM()) {
-        var ed = h('button', { type: 'button', className: 'link cht-edit', text: editing ? 'Close profile editor' : 'Edit my profile' }); ed.onclick = function () { editing = !editing; drawSide(); }; ui.side.appendChild(ed);
-        if (editing) ui.side.appendChild(profileEditor(meM));
-      }
-      var on = function (kind, id, pid) { return mode === 'chat' && cur.kind === kind && cur.id === id && cur.pid === pid; };
-
-      ui.side.appendChild(category('logs', 'Chat logs', [
-        row({ icon: hashIcon(), label: 'OOC', active: on('ooc', undefined, undefined), fn: function () { open({ kind: 'ooc' }); } }),
-        row({ icon: hashIcon(), label: 'RP chat', active: on('rp', undefined, undefined), fn: function () { open({ kind: 'rp' }); } })
-      ], 0));
-
-      var rows = [], total = 0;
-      pmList().forEach(function (id) { var n = unread[id] || 0; total += n; rows.push(row({ icon: avatar(byId[id], 'row'), label: byId[id].name, count: n, active: on('pm', id, undefined), fn: function () { open({ kind: 'pm', id: id }); } })); });
-      if (!isDM()) npcItems().forEach(function (it) { var n = unread['npc:' + it.nid] || 0, c = npcById(it.nid); total += n; rows.push(row({ icon: avatar(c, 'row'), label: c.name, tag: 'NPC', count: n, active: on('npc', it.nid, it.pid), fn: function () { open({ kind: 'npc', id: it.nid, pid: it.pid }); } })); });
-      ui.side.appendChild(category('pm', 'Private messages', rows, total, function () { showPicker(); }, 'New message', 'Press + to message someone.'));
-
-      rows = []; total = 0;
-      groups.forEach(function (g) { var n = unread['gc:' + g.id] || 0; total += n; rows.push(row({ icon: groupIcon(g), label: g.name, tag: g.watch ? 'watching' : '', count: n, active: on('gc', g.id, undefined), fn: function () { open({ kind: 'gc', id: g.id }); } })); });
-      ui.side.appendChild(category('gc', 'Group chats', rows, total, function () { showGcNew(); }, 'New group', 'Press + to start a group.'));
-
-      if (isDM()) {
-        rows = []; total = 0;
-        npcItems().forEach(function (it) { var n = unread['npc:' + it.nid + ':' + it.pid] || 0, c = npcById(it.nid); total += n; rows.push(row({ icon: avatar(c, 'row'), label: c.name + ' → ' + nameOf(it.pid), tag: 'NPC', count: n, active: on('npc', it.nid, it.pid), fn: function () { open({ kind: 'npc', id: it.nid, pid: it.pid }); } })); });
-        ui.side.appendChild(category('npc', 'NPC chats', rows, total, function () { showNpcPicker(); }, 'Message as an NPC', 'Press + to speak as an NPC.'));
-        ui.side.appendChild(category('tools', 'Headmaster tools', [row({ icon: h('span', { className: 'cht-ico hash', text: '⚙', 'aria-hidden': 'true' }), label: 'Contacts & NPCs', active: mode === 'manage', fn: function () { showManage(); } })], 0));
-      }
-      ui.side.appendChild(h('p', { className: 'cht-foot', text: 'Players appear by their first name. Chat logs are deleted every month.' }));
-    }
-    function profileEditor(m) {
-      var c = { image: m.avatar || '' }, crop = G.cropper(c), nm = h('input', { value: m.name === '?' ? '' : m.name, maxLength: 30, 'aria-label': 'Display name' });
-      var sv = h('button', { type: 'button', className: 'btn primary', text: 'Save profile' }), st = h('small', { className: 'mono' });
-      sv.onclick = function () {
-        var b = { action: 'setprofile', name: nm.value }; if (/^data:/.test(c.image) || c.image === '') b.image = c.image;
-        call('chat', b).then(function (r) { st.textContent = r.ok ? 'Saved.' : (r.j.error || 'Could not save.'); if (r.ok) { editing = false; enter(); } });
-      };
-      return h('div', { className: 'ed cht-prof' }, [h('label', { className: 'fl' }, [h('span', { text: 'Display name' }), nm]), crop, sv, st]);
-    }
-
-    /* ----- the conversation: header, group settings, messages, text box ----- */
-    function setHead() {
-      if (!ui.head) return;
-      var t = '', sub = '', ico = null;
-      if (mode === 'pick') t = 'New message'; else if (mode === 'gcnew') t = 'New group chat'; else if (mode === 'npcpick') t = 'Speak as an NPC'; else if (mode === 'manage') t = 'Contacts & NPCs';
-      else if (cur.kind === 'ooc') { t = 'OOC'; ico = hashIcon(); } else if (cur.kind === 'rp') { t = 'RP chat'; ico = hashIcon(); }
-      else if (cur.kind === 'pm') { t = nameOf(cur.id); ico = avatar(byId[cur.id], 'sm'); }
-      else if (cur.kind === 'gc') { var g = groupById(cur.id); t = g ? g.name : 'Group chat'; ico = groupIcon(g); if (g && g.watch) sub = 'You are reading this group without being in it. Players cannot see you here.'; }
-      else if (cur.kind === 'npc') { var n = npcById(cur.id); t = isDM() ? (n ? n.name : 'NPC') + ' ↔ ' + nameOf(cur.pid) : (n ? n.name : 'NPC'); ico = avatar(n, 'sm'); if (isDM()) sub = 'You are writing as ' + (n ? n.name : 'the NPC') + '. ' + nameOf(cur.pid) + ' sees you as the NPC.'; }
-      ui.head.textContent = t; ui.sub.textContent = sub; ui.sub.hidden = !sub;
-      clear(ui.hico); if (ico && mode === 'chat') { ui.hico.appendChild(ico); ui.hico.hidden = false; } else ui.hico.hidden = true;
-      ui.gbtn.hidden = !(mode === 'chat' && cur.kind === 'gc'); setGuestBtn();
-      ui.in.placeholder = cur.kind === 'npc' && isDM() && npcById(cur.id) ? 'Reply as ' + npcById(cur.id).name : cur.kind === 'ooc' ? 'Message #ooc' : cur.kind === 'rp' ? 'Message #rp-chat' : t ? 'Message ' + t : 'Message';
-    }
-    function setGuestBtn() { if (!ui.gon) return; ui.gon.hidden = !(isDM() && mode === 'chat' && cur.kind === 'ooc'); ui.gon.textContent = guestOn ? 'Guest chat: on' : 'Guest chat: off'; ui.gon.title = guestOn ? 'Guests can read and write in this room. Click to close it to guests.' : 'Closed to guests. Click to open it again.'; }
-    function setCan(can) { ui.cmp.hidden = !can || mode !== 'chat'; ui.prev.hidden = ui.cmp.hidden || !ui.pend; ui.wnote.hidden = can || mode !== 'chat'; }
-    function showMode(m) { mode = m; lastKey = ''; seen = {}; pending = []; info = null; clear(ui.log); ui.gset.hidden = true; ui.cmp.hidden = true; ui.prev.hidden = true; ui.wnote.hidden = true; goConv(); setHead(); drawSide(); }
-    function open(c) {
-      cur = c; mode = 'chat'; lastKey = ''; seen = {}; pending = []; info = null; clear(ui.log); clear(ui.gset); ui.gset.hidden = true; ui.pend = null; showPrev(null);
-      delete unread[keyOf(c)]; goConv(); setCan(true); setHead(); drawSide(); fetchNew(true);
-    }
-    function fetchNew(first) {
-      if (mode !== 'chat' || !built || (isMobile() && screen === 'list')) return;
-      var mine = JSON.stringify(cur);
-      call('chat', body(lastKey ? { action: 'history', after: lastKey } : { action: 'history' })).then(function (r) {
-        if (!r.ok) { if (first && mine === JSON.stringify(cur) && mode === 'chat') { clear(ui.log); ui.log.appendChild(note(r.j.error || 'Could not open this chat.')); setCan(false); } return; }
-        if (mine !== JSON.stringify(cur) || mode !== 'chat') return;
-        var j = r.j;
-        if (j.people) { info = info || {}; info.people = Object.assign(info.people || {}, j.people); Object.keys(j.people).forEach(function (id) { if (!byId[id]) byId[id] = j.people[id]; }); }
-        if (j.gc) { info = info || {}; var was = JSON.stringify(groupById(j.gc.id)); info.gc = j.gc; var i = groups.map(function (g) { return g.id; }).indexOf(j.gc.id); if (i >= 0) groups[i] = j.gc; else groups.push(j.gc); setHead(); if (was !== JSON.stringify(j.gc) && !ui.gset.hidden && !ui.gset.contains(document.activeElement)) drawGset(); }
-        if (j.npc) { info = info || {}; info.npc = j.npc; setHead(); }
-        setCan(j.canSend !== false);
-        if (j.deleted && j.deleted.length && dropDeleted(j.deleted)) { open(cur); return; }
-        var msgs = j.msgs || []; if (!msgs.length) { if (first && !ui.log.children.length) ui.log.appendChild(emptyState(j.canSend === false)); }
-        else {
-          var empty = ui.log.querySelector('.cht-empty'); if (empty) empty.remove();
-          var near = ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 120 || first;
-          msgs.forEach(function (m) {
-            lastKey = m.k;
-            if (seen[m.k]) return;
-            if (isMine(m)) { // our own message came back: drop the "sending" copy of it
-              var pi = -1; pending.forEach(function (p, n) { if (pi < 0 && p.text === (m.text || '') && !!p.image === !!m.img) pi = n; });
-              if (pi >= 0) { pending[pi].el.remove(); pending.splice(pi, 1); }
-            }
-            seen[m.k] = 1; msgEl({ k: m.k, from: m.from, p: sender(m.from, m), text: m.text, img: m.img ? FN + 'chat?mimg=' + encodeURIComponent(m.img) : '', ts: m.ts || Date.now() });
-          });
-          if (near) ui.log.scrollTop = ui.log.scrollHeight;
-        }
-        if (first) setTimeout(pollPing, 700); // opening the conversation cleared its unread count on the server
-      });
-    }
-    function emptyState(readOnly) {
-      var t = ui.head.textContent;
-      return h('div', { className: 'cht-empty' }, [h('b', { text: cur.kind === 'ooc' || cur.kind === 'rp' ? 'Welcome to #' + (cur.kind === 'ooc' ? 'ooc' : 'rp-chat') + '!' : 'This is the start of ' + t }), h('p', { text: readOnly ? 'Nothing has been written yet.' : 'No messages yet. Say something.' })]);
-    }
-    function isMine(m) { return m.from === me || (cur.kind === 'npc' && isDM() && String(m.from).indexOf('npc:') === 0); }
-    // Who a message looks like it is from: a nickname inside a group, the NPC when the headmaster speaks as one.
-    // Messages other people deleted: take them off the screen (the conversation is then loaded again so the layout stays tidy).
-    function dropDeleted(keys) { var hit = false; Array.prototype.forEach.call(ui.log.querySelectorAll('.cht-msg[data-k]'), function (n) { if (keys.indexOf(n.getAttribute('data-k')) >= 0) hit = true; }); return hit; }
-    function sender(from, m) {
-      if (m && m.nick) return { name: m.nick, avatar: '' }; // a guest
-      if (String(from).indexOf('npc:') === 0) return npcById(from.slice(4)) || { name: 'NPC', avatar: '' };
-      var p = byId[from] || { name: '?', avatar: '' };
-      if (cur.kind === 'gc' && info && info.gc && info.gc.nick && info.gc.nick[from]) return { name: info.gc.nick[from], avatar: p.avatar };
-      return p;
-    }
-    // ---- one message, laid out like Discord: avatar, name and time, then the text. Messages from the same person close together share one header. ----
-    function dayKey(ts) { var d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
-    function dayLabel(ts) { if (dayKey(ts) === dayKey(Date.now())) return 'Today'; if (dayKey(ts) === dayKey(Date.now() - 864e5)) return 'Yesterday'; return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }); }
-    function clock(ts) { return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
-    function msgEl(o) {
-      var anchor = ui.log.querySelector('.cht-msg.pending'), prev = anchor ? anchor.previousElementSibling : ui.log.lastElementChild; // a message still being sent always stays last
-      var dk = dayKey(o.ts), frag = document.createDocumentFragment(), newDay = !prev || prev.getAttribute('data-day') !== dk;
-      if (newDay) frag.appendChild(h('div', { className: 'cht-day', 'data-day': dk, role: 'separator' }, [h('span', { text: dayLabel(o.ts) })]));
-      var grouped = !newDay && prev.classList.contains('cht-msg') && prev.getAttribute('data-from') === String(o.from) && Math.abs(o.ts - Number(prev.getAttribute('data-ts'))) < 300000;
-      var name = h('span', { className: 'cht-name', text: o.p.name }); name.style.color = tint(o.from);
-      var content = h('div', { className: 'cht-cont' }, [
-        grouped ? null : h('div', { className: 'cht-meta' }, [name, String(o.from).indexOf('npc:') === 0 ? h('span', { className: 'cht-tag mono', text: 'NPC' }) : null, String(o.from).indexOf('g:') === 0 ? h('span', { className: 'cht-tag mono', text: 'Guest' }) : null, h('time', { className: 'cht-time', text: clock(o.ts) })]),
-        o.text ? h('p', { className: 'cht-text', text: o.text }) : null,
-        o.img ? h('img', { className: 'cht-img', src: o.img, alt: 'Shared image', loading: 'lazy' }) : null,
-        o.state || null
-      ]);
-      var kids = [grouped ? h('span', { className: 'cht-gtime', text: clock(o.ts), 'aria-hidden': 'true' }) : avatar(o.p, 'msg'), content];
-      if (o.k && isDM()) { // the headmaster can delete any message: press once, then confirm
-        var del = h('button', { type: 'button', className: 'cht-del', text: 'Delete', title: 'Delete this message for everyone' }), tm = null;
-        del.onclick = function () {
-          if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Sure?'; tm = setTimeout(function () { del.classList.remove('sure'); del.textContent = 'Delete'; }, 3000); return; }
-          clearTimeout(tm); del.disabled = true;
-          call('chat', { action: 'delmsg', k: o.k }).then(function (r) { if (r.ok) open(cur); else { del.disabled = false; del.textContent = 'Failed'; } });
-        };
-        kids.push(del);
-      }
-      var el = h('div', { className: 'cht-msg' + (grouped ? ' grouped' : '') + (o.pending ? ' pending' : ''), 'data-from': String(o.from), 'data-ts': String(o.ts), 'data-day': dk, 'data-k': o.k || '' }, kids);
-      frag.appendChild(el); if (anchor) ui.log.insertBefore(frag, anchor); else ui.log.appendChild(frag);
-      return el;
-    }
-    // The message shows up at once, a little faded with "Sending…", and settles when the server confirms it.
-    function send() {
-      if (mode !== 'chat' || ui.cmp.hidden) return;
-      var text = ui.in.value.trim(), image = ui.pend; if (!text && !image) return;
-      ui.in.value = ''; ui.pend = null; showPrev(null); ui.err.textContent = '';
-      var npcMode = cur.kind === 'npc' && isDM(), p = npcMode ? (npcById(cur.id) || { name: '?' }) : sender(me), state = h('small', { className: 'cht-state', text: 'Sending…' });
-      var empty = ui.log.querySelector('.cht-empty'); if (empty) empty.remove();
-      var el = msgEl({ from: npcMode ? 'npc:' + cur.id : me, p: p, text: text, img: image, ts: Date.now(), pending: true, state: state });
-      var rec = { text: text, image: image, el: el }; pending.push(rec);
-      ui.log.scrollTop = ui.log.scrollHeight; ui.in.focus();
-      var reqBody = body({ action: 'send', text: text, image: image || undefined });
-      function go() {
-        el.classList.remove('failed'); state.textContent = 'Sending…';
-        call('chat', reqBody).then(function (r) {
-          if (!r.ok) { el.classList.add('failed'); state.textContent = (r.j.error || 'Not sent') + ' · tap to retry'; el.onclick = function () { el.onclick = null; go(); }; return; }
-          seen[r.j.k] = 1;
-          var i = pending.indexOf(rec);
-          if (i >= 0) { pending.splice(i, 1); el.classList.remove('pending'); state.remove(); } // the server confirmed it: it simply becomes a normal message
-          if (cur.kind === 'pm' && recent.indexOf(cur.id) < 0) recent.push(cur.id);
-        });
-      }
-      go();
-    }
-
-    /* ----- group settings (name, your name inside the group, people) ----- */
-    function drawGset() {
-      var g = info && info.gc; clear(ui.gset); if (!g) return;
-      var peopleNames = g.members.map(function (id) { var nn = g.nick && g.nick[id]; return (nn || nameOf(id)) + (g.watch && nn ? ' (' + nameOf(id) + ')' : ''); });
-      if (g.watch) { ui.gset.appendChild(h('p', { className: 'mono hb-note', text: 'In this group: ' + peopleNames.join(', ') })); return; }
-      var gn = h('input', { value: g.name, maxLength: 40, 'aria-label': 'Group name' }), gs = h('button', { type: 'button', className: 'btn sq', text: 'Save' }), st = h('small', { className: 'mono' });
-      gs.onclick = function () { call('chat', { action: 'gcrename', gid: g.id, name: gn.value }).then(function (r) { st.textContent = r.ok ? 'Saved.' : (r.j.error || 'Could not save.'); if (r.ok) { applyGc(r.j.gc); } }); };
-      var nn = h('input', { value: (g.nick && g.nick[me]) || '', maxLength: 30, placeholder: nameOf(me), 'aria-label': 'Your name in this group' }), ns = h('button', { type: 'button', className: 'btn sq', text: 'Save' });
-      ns.onclick = function () { call('chat', { action: 'gcnick', gid: g.id, nick: nn.value }).then(function (r) { st.textContent = r.ok ? 'Saved. New messages use that name.' : (r.j.error || 'Could not save.'); if (r.ok) applyGc(r.j.gc); }); };
-      var addable = contactIds.filter(function (id) { return id !== me && g.members.indexOf(id) < 0 && byId[id]; });
-      var sel = h('select', { 'aria-label': 'Add someone' }, [h('option', { value: '', text: 'Add someone…' })].concat(addable.map(function (id) { return h('option', { value: id, text: nameOf(id) }); })));
-      var ad = h('button', { type: 'button', className: 'btn sq', text: 'Add' });
-      ad.onclick = function () { if (!sel.value) return; call('chat', { action: 'gcadd', gid: g.id, ids: [sel.value] }).then(function (r) { st.textContent = r.ok ? 'Added.' : (r.j.error || 'Could not add.'); if (r.ok) { applyGc(r.j.gc); drawGset(); } }); };
-      var lv = h('button', { type: 'button', className: 'link', text: 'Leave this group' });
-      G.two(lv, 'Leave this group', function () { call('chat', { action: 'gcleave', gid: g.id }).then(function (r) { if (!r.ok) { st.textContent = r.j.error || 'Could not leave.'; return; } groups = groups.filter(function (x) { return x.id !== g.id; }); open({ kind: 'ooc' }); }); });
-      ui.gset.appendChild(h('div', { className: 'cht-grow' }, [h('label', { className: 'fl' }, [h('span', { text: 'Group name' }), h('div', { className: 'cht-inl' }, [gn, gs])]), h('label', { className: 'fl' }, [h('span', { text: 'Your name in this group' }), h('div', { className: 'cht-inl' }, [nn, ns])]), h('div', { className: 'fl' }, [h('span', { text: 'Add people' }), h('div', { className: 'cht-inl' }, [sel, ad])])]));
-      ui.gset.appendChild(h('p', { className: 'mono hb-note', text: 'In this group: ' + peopleNames.join(', ') }));
-      ui.gset.appendChild(h('div', { className: 'cht-inl' }, [lv, st]));
-    }
-    function applyGc(g) { if (!g) return; info = info || {}; info.gc = g; var i = groups.map(function (x) { return x.id; }).indexOf(g.id); if (i >= 0) groups[i] = g; setHead(); drawSide(); }
-
-    /* ----- pickers and tools ----- */
-    function pickRow(card, tag, fn) {
-      var b = h('button', { type: 'button', className: 'cht-pick' }, [avatar(card), h('b', { text: card.name }), tag ? h('span', { className: 'cht-tag mono', text: tag }) : null]); b.onclick = fn; return b;
-    }
-    // The lists of people and NPCs can be a few seconds old: fetch them again when a picker opens and redraw it if something changed.
-    function freshThen(m, again) {
-      var was = JSON.stringify([contactIds, npcs.map(function (n) { return n.id; })]);
-      call('chat', { action: 'members' }).then(function (r) {
-        if (!r.ok) return; take(r.j); if (mode !== m) return;
-        if (was !== JSON.stringify([contactIds, npcs.map(function (n) { return n.id; })])) { var typed = ui.log.querySelector('.cht-new-gc input'); if (!(typed && typed.value)) again(); }
-        drawSide();
-      });
-    }
-    function showPicker(fresh) {
-      showMode('pick'); if (!fresh) freshThen('pick', function () { showPicker(true); });
-      var others = contactIds.filter(function (id) { return id !== me && byId[id]; });
-      others.forEach(function (id) { ui.log.appendChild(pickRow(byId[id], '', function () { if (recent.indexOf(id) < 0) recent.push(id); open({ kind: 'pm', id: id }); })); });
-      if (!isDM()) npcs.forEach(function (n) { ui.log.appendChild(pickRow(n, 'NPC', function () { if (!recentNpc.some(function (x) { return x.nid === n.id; })) recentNpc.push({ nid: n.id, pid: me }); open({ kind: 'npc', id: n.id, pid: me }); })); });
-      if (!others.length && !npcs.length) ui.log.appendChild(note('Nobody else is here yet.'));
-    }
-    function showNpcPicker(fresh) {
-      showMode('npcpick'); if (!fresh) freshThen('npcpick', function () { showNpcPicker(true); });
-      if (!npcs.length) { ui.log.appendChild(note('No NPC can be contacted yet. Open "Contacts & NPCs" and switch one on.')); return; }
-      ui.log.appendChild(h('p', { className: 'mono red', text: 'Which NPC are you speaking as?' }));
-      npcs.forEach(function (n) {
-        ui.log.appendChild(pickRow(n, 'NPC', function () {
-          showMode('npcpick'); ui.head.textContent = 'Who is ' + n.name + ' writing to?';
-          members.filter(function (m) { return m.id !== 'hm'; }).forEach(function (m) {
-            ui.log.appendChild(pickRow(m, '', function () { if (!recentNpc.some(function (x) { return x.nid === n.id && x.pid === m.id; })) recentNpc.push({ nid: n.id, pid: m.id }); open({ kind: 'npc', id: n.id, pid: m.id }); }));
-          });
-        }));
-      });
-    }
-    function showGcNew(fresh) {
-      showMode('gcnew'); if (!fresh) freshThen('gcnew', function () { showGcNew(true); });
-      var nm = h('input', { maxLength: 40, placeholder: 'Group name', 'aria-label': 'Group name' }), checks = {}, st = h('p', { className: 'mono hb-note' });
-      var others = contactIds.filter(function (id) { return id !== me && byId[id]; });
-      var list = h('div', { className: 'cht-checks' }, others.map(function (id) {
-        var cb = h('input', { type: 'checkbox' }); checks[id] = cb;
-        return h('label', { className: 'cht-chk' }, [cb, avatar(byId[id], 'sm'), h('span', { text: byId[id].name })]);
-      }));
-      var go = h('button', { type: 'button', className: 'btn primary', text: 'Create group' });
-      go.onclick = function () {
-        var ids = others.filter(function (id) { return checks[id].checked; });
-        if (!ids.length && !isDM()) { st.textContent = 'Pick at least one person.'; return; }
-        go.disabled = true; st.textContent = 'Creating…';
-        call('chat', { action: 'gccreate', name: nm.value, ids: ids }).then(function (r) {
-          go.disabled = false; if (!r.ok) { st.textContent = r.j.error || 'Could not create the group.'; return; }
-          groups.push(r.j.gc); open({ kind: 'gc', id: r.j.gc.id });
-        });
-      };
-      ui.log.appendChild(h('div', { className: 'cht-new-gc' }, [h('label', { className: 'fl' }, [h('span', { text: 'Name' }), nm]), h('p', { className: 'mono red', text: 'Who is in it?' }), others.length ? list : note('Nobody to add yet.'), go, st]));
-      if (isDM()) ui.log.appendChild(note('You are added to groups you make. Players can see you there. You can also read every group without being in it.'));
-    }
-    // Headmaster: hide players from everyone else's contacts, and decide which NPCs can be contacted.
-    function showManage() {
-      showMode('manage');
-      var st = h('p', { className: 'mono hb-note' });
-      var players = members.filter(function (m) { return m.id !== 'hm'; });
-      var hid = h('div', { className: 'cht-checks' }, players.map(function (m) {
-        var cb = h('input', { type: 'checkbox', checked: hiddenIds.indexOf(m.id) >= 0 });
-        cb.onchange = function () { call('chat', { action: 'sethidden', id: m.id, hidden: cb.checked }).then(function (r) { if (r.ok) { hiddenIds = r.j.hidden || []; st.textContent = (cb.checked ? m.name + ' is hidden from the other players.' : m.name + ' can be seen again.'); } else { cb.checked = !cb.checked; st.textContent = r.j.error || 'Could not save.'; } }); };
-        return h('label', { className: 'cht-chk' }, [cb, avatar(m, 'sm'), h('span', { text: m.name }), h('small', { className: 'mono', text: 'hidden' })]);
-      }));
-      ui.log.appendChild(h('section', { className: 'cht-sec' }, [h('p', { className: 'mono red', text: 'Hide players from contacts' }), note('A hidden player does not appear in anyone else\'s contacts, cannot be messaged or added to groups by players, and can only write to you and to NPCs. Use it for players who have not entered the story yet.'), players.length ? hid : note('No players yet.')]));
-      var box = h('div', { className: 'cht-npcs' }, [note('Loading NPCs…')]);
-      ui.log.appendChild(h('section', { className: 'cht-sec' }, [h('p', { className: 'mono red', text: 'NPCs players can contact' }), note('Switch an NPC on to let players write to it privately. You answer as that NPC from "NPC chats".'), box, st]));
-      call('chat', { action: 'npcmanage' }).then(function (r) {
-        if (mode !== 'manage') return; clear(box);
-        if (!r.ok) { box.appendChild(note(r.j.error || 'Could not load the NPCs.')); return; }
-        if (!r.j.npcs.length) box.appendChild(note('There are no NPCs in the registry yet.'));
-        r.j.npcs.forEach(function (n) { box.appendChild(npcRow(n, players, st)); });
-      });
-    }
-    function npcRow(n, players, st) {
-      var on = h('input', { type: 'checkbox', checked: n.on }), all = h('input', { type: 'checkbox', checked: n.all }), pc = {};
-      var who = h('div', { className: 'cht-checks' }, players.map(function (m) { var cb = h('input', { type: 'checkbox', checked: n.to.indexOf(m.id) >= 0 }); pc[m.id] = cb; return h('label', { className: 'cht-chk' }, [cb, h('span', { text: m.name })]); }));
-      var opts = h('div', { className: 'cht-npc-opts' }, [h('label', { className: 'cht-chk' }, [all, h('span', { text: 'Everyone (except hidden players)' })]), who]);
-      var save = h('button', { type: 'button', className: 'btn sq', text: 'Save' }), msg = h('small', { className: 'mono' });
-      function sync() { opts.hidden = !on.checked; who.hidden = all.checked; }
-      on.onchange = sync; all.onchange = sync; sync();
-      save.onclick = function () {
-        var to = players.filter(function (m) { return pc[m.id].checked; }).map(function (m) { return m.id; });
-        call('chat', { action: 'npcset', npc: n.id, on: on.checked, all: all.checked, to: to }).then(function (r) { msg.textContent = r.ok ? 'Saved.' : (r.j.error || 'Could not save.'); if (r.ok) refreshMembers(); });
-      };
-      return h('div', { className: 'cht-npc' }, [h('div', { className: 'cht-npc-top' }, [avatar(n), h('b', { text: n.name }), h('label', { className: 'cht-chk' }, [on, h('span', { text: 'Contactable' })]), save, msg]), opts]);
-    }
-    mod = { enter: enter, leave: function () { stop(); lockAdm(false); }, reset: reset, wake: function () { if (built) fetchNew(); } };
-    return mod;
   })();
 
   /* ======================= NOTEBOOK ======================= */

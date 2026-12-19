@@ -109,8 +109,10 @@ exports.handler = async (event) => {
     connectLambda(event);
     const store = getStore('gehenna-market'), wstore = getStore('gehenna-world'), cstore = getStore('gehenna-characters');
     if (event.httpMethod === 'GET' && b.img) { const cfg = await getCfg(store); return cfg.mammon.image ? imageReply(cfg.mammon.image, 3600) : reply(404, { error: 'No image' }); }
-    const u = await needUser(b);
+    const u = await needUser(b, ['mammon']); // players, the headmaster and Mammon's Personal Account
     if (!u) return reply(401, { error: 'Sign in first.' });
+    // Mammon's account runs the shop itself (stock, prices, gacha), but cannot touch a soul's karma or items.
+    if (u.role === 'mammon' && /^hm_/.test(String(b.action || ''))) return reply(403, { error: 'This account cannot do that.' });
     const cfg = await getCfg(store);
 
     if (b.action === 'saveconfig') {
