@@ -560,7 +560,6 @@
   .pv .pv-hero.ff .pv-id h2, .pv .pv-hero.ff .pv-id .mono { font-family: var(--bf); }
   .pv .pv-hero.cc .pv-id h2, .pv .pv-hero.cc .pv-id .mono { color: var(--bc); }
   .pv-hero.editing .pv-id { cursor: move; touch-action: none; outline: 1px dashed rgba(255, 255, 255, 0.6); outline-offset: 6px; }
-  .pv-bbar { display: flex; justify-content: flex-end; margin: -0.6rem 0 0; }
   .pv-bedit { display: grid; gap: 0.9rem; padding: 1rem; border: 1px solid var(--line); border-top: 2px solid var(--red); background: var(--surface); }
   .pv-bedit[hidden] { display: none; }
   .pv-bedit .bgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9rem 1.2rem; }
@@ -2038,12 +2037,13 @@
       x.redo = function (us) { var y = make(us); x.vals = y.vals; x.txt = y.txt; x.cls = y.cls; };
       return x;
     }
+    var bannerBtn = null; // the small "Edit banner" link, shown beside "Change picture"
     var hero = h('div', { className: 'pv-hero' }), idBox = h('div', { className: 'pv-id' }, [h('p', { className: 'mono', text: 'A soul on trial' }), h('h2', { text: c.name }), h('p', { className: 'mono', text: 'Level ' + (c.level || 1) }), c.dates && h('p', { className: 'mono', text: c.dates })]);
     hero.appendChild(h('div', { className: 'pv-sun', 'aria-hidden': 'true' })); hero.appendChild(h('div', { className: 'pv-kanji', 'aria-hidden': 'true', text: '魂' })); hero.appendChild(h('div', { className: 'pv-stage' }, [idBox]));
     applyBanner(hero, bannerOf(c)); w.appendChild(hero);
     if (!isHm && pkey) (function () { // the soul can restyle their own banner (own scope so its names cannot clash with the rest of the sheet)
       var saved = bannerOf(c), bs = Object.assign({}, BDEF, saved || {}), newImg = '', rmImg = false;
-      var panel = h('div', { className: 'pv-bedit', hidden: true }), btn = h('button', { type: 'button', className: 'btn', text: 'Edit banner', 'aria-expanded': 'false' });
+      var panel = h('div', { className: 'pv-bedit', hidden: true }), btn = h('button', { type: 'button', className: 'link', text: 'Edit banner', 'aria-expanded': 'false' });
       var bmsg = h('small', { className: 'mono', 'aria-live': 'polite' }), sx = null, sy = null;
       var live = function () { applyBanner(hero, bs); };
       var rng = function (label, key, min, max, step, show) {
@@ -2103,7 +2103,7 @@
       panel.appendChild(h('div', { className: 'bgrid' }, [h('label', { className: 'bf' }, [h('span', { text: 'Font' }), fsel]), h('label', { className: 'bf' }, [h('span', { text: 'Text colour' }), col, colReset]), rSize.box, rH.box, rDim.box, rX.box, rY.box]));
       panel.appendChild(h('label', { className: 'brow' }, [sun, 'Show the red sun and 魂']));
       panel.appendChild(h('div', { className: 'brow' }, [save, cancel, reset, bmsg]));
-      w.appendChild(h('div', { className: 'pv-bbar' }, [btn])); w.appendChild(panel);
+      bannerBtn = btn; w.appendChild(panel);
     })();
     var init = (c.initiative != null ? c.initiative : ((c.stats.DEX && c.stats.DEX.mod) || 0)) + fxSum('Initiative');
     var det = [['Gender', c.gender], ['Languages', c.languages], ['Persona', c.persona], ['Destiny', c.destiny], ['Karma', c.karma], ['Appearance', c.appearance], ['Core item', c.itemName + (c.itemDesc ? ' - ' + c.itemDesc : '')], ['Quirks', String(c.quirk || '').split('\n').filter(Boolean).join(', ')]]
@@ -2164,7 +2164,7 @@
             .catch(function () { pb.disabled = false; ps.textContent = 'Could not reach the server.'; });
         });
       };
-      pic = h('div', { className: 'pv-pic' }, [pf, pb, ps]);
+      pic = h('div', { className: 'pv-pic' }, [pf, pb, bannerBtn, ps]);
     }
     w.appendChild(h('div', { className: 'pv-vit' }, [h('div', { className: 'pv-lv' }, [c.image && h('img', { src: c.image, className: 'pv-thumb', alt: '' }), pic, h('span', { className: 'mono', text: 'Level' }), h('b', { text: String(c.level || 1) })]), h('div', { className: 'pv-vgrid' }, [hpCell, spCell, inCell, xpCell]), det.length ? tg : null]));
     w.appendChild(body);
