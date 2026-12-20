@@ -130,16 +130,16 @@
     if (btns[0]) btns[0].focus();
   };
 
-  var nav = $('adm-nav'), PANES = ['char', 'items', 'map', 'market', 'quest', 'note', 'dice', 'fx'], current = 'char', lastMode = '';
+  var nav = $('adm-nav'), PANES = ['char', 'items', 'map', 'market', 'quest', 'note', 'dice', 'fx', 'wall'], current = 'char', lastMode = '';
   var modules = {};
   // Which sections each sign-in sees, in this order. The first one opens when you log in.
   // head = the headmaster, private = Gehenna's Undisclosed Files, chronicles = Gehenna's Chronicles, mammon = Mammon's Personal Account.
   var ROLE_PANES = {
-    head: ['char', 'items', 'note', 'dice', 'map', 'fx'],
+    head: ['char', 'items', 'note', 'dice', 'map', 'fx', 'wall'],
     private: ['char'],
     chronicles: ['char'],
-    mammon: ['market', 'quest'],
-    player: ['char', 'items', 'map', 'market', 'quest', 'note', 'dice'],
+    mammon: ['market', 'items'], // items = the picture editor for every item (Mammon's account only)
+    player: ['char', 'items', 'map', 'market', 'note', 'dice', 'wall'], // Quest Board is switched off for now: add 'quest' back here to restore it
   };
   var CHAR_LABEL = { head: 'Inbox', private: 'Character details', chronicles: 'Chronicles', player: 'Character details' };
   function roleNow() { return G.role ? G.role() : ''; }
@@ -157,12 +157,14 @@
     PANES.forEach(function (p) { var e = $('pane-' + p); if (e) e.hidden = p !== name; });
     Array.prototype.forEach.call(nav.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-pane') === name)); });
     var act = nav.querySelector('button[aria-pressed="true"]'); if (act && act.scrollIntoView) { try { act.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+    var pb = $('pl-back'); if (pb) pb.hidden = !(roleNow() === 'player' && name !== 'char'); // players get a way back to their character on every other section
     if (modules[name] && modules[name].enter) modules[name].enter();
     var a = $('adm'); if (a) a.scrollTop = 0;
   }
   Array.prototype.forEach.call(nav.querySelectorAll('button'), function (b) { b.addEventListener('click', function () { pane(b.getAttribute('data-pane')); }); });
+  var pbBtn = $('pl-back-btn'); if (pbBtn) pbBtn.addEventListener('click', function () { pane('char'); if (G.reloadChar) G.reloadChar(); });
   G.onMode = function (m) {
-    if (m === 'login') { nav.hidden = true; if (modules[current] && modules[current].leave) modules[current].leave(); Object.keys(modules).forEach(function (k) { if (modules[k].reset) modules[k].reset(); }); current = 'char'; lastMode = m; return; }
+    if (m === 'login') { var pb0 = $('pl-back'); if (pb0) pb0.hidden = true; nav.hidden = true; if (modules[current] && modules[current].leave) modules[current].leave(); Object.keys(modules).forEach(function (k) { if (modules[k].reset) modules[k].reset(); }); current = 'char'; lastMode = m; return; }
     var role = roleNow(), key = m + ':' + role;
     if (key !== lastMode) { lastMode = key; shapeNav(role); pane((ROLE_PANES[role] || ['char'])[0]); }
   };
@@ -1603,40 +1605,126 @@
     function money(n) { return Number(n || 0).toLocaleString('en-US'); }
     function reset() { clear(root); msg = ''; }
     function badge(t, on) { return h('span', { className: 'bdg' + (on ? ' on' : ''), text: t }); }
+    // Pick a picture file, shrink it, and hand it back (items pictures stay small).
+    function pickPic(done, fail) {
+      var f = h('input', { type: 'file', accept: 'image/*' });
+      f.onchange = function () {
+        var file = f.files && f.files[0]; if (!file) return;
+        shrink(file, 600, 240000, function (out) { if (!out) { fail('That picture could not be used. Try a smaller one.'); return; } done(out); });
+      };
+      f.click();
+    }
+    function tilePic(image, name) {
+      var im = h('span', { className: 'it-img' });
+      if (image) im.appendChild(h('img', { src: image, alt: '', loading: 'lazy' })); else im.appendChild(h('span', { className: 'it-ph', text: (name || '?').charAt(0).toUpperCase() }));
+      return im;
+    }
+    // The core item: the box with the plus, its name under it. Tap the picture to read about it; the soul can change its picture (only this one).
+    function coreBox(core) {
+      core = core || {}; var name = core.name || '', has = !!core.image;
+      var box = h('button', { type: 'button', className: 'it-core' + (has ? ' has' : ''), 'aria-label': name ? 'Core item: ' + name : 'Core item' });
+      if (has) box.appendChild(h('img', { src: core.image, alt: '' })); else box.appendChild(h('span', { className: 'it-plus', text: '+' }));
+      box.onclick = function () { if (!has && name) { pickPic(function (out) { call('coreitem', { action: 'set', image: out }).then(function (r) { err = !r.ok; msg = r.ok ? 'Picture saved.' : (r.j.error || 'Could not save it.'); mine(); }); }, function (t) { err = true; msg = t; mine(); }); } else showCore(core, true); };
+      var nm = h('button', { type: 'button', className: 'it-core-name', text: name || 'No core item yet' }); nm.onclick = function () { showCore(core, true); };
+      return h('div', { className: 'it-corewrap' }, [box, nm]);
+    }
+    // Details window for a picture + name + description. `save(image)` (optional) lets the viewer change the picture.
+    function showPicture(title, sub, desc, image, save, done) {
+      var o, st = h('p', { className: 'mono hb-note', role: 'status' });
+      var kids = [h('p', { className: 'mono red', text: sub }), h('h3', { text: title })];
+      if (image) kids.push(h('img', { className: 'it-d-img', src: image, alt: '' }));
+      kids.push(desc ? h('p', { className: 'pre', text: desc }) : h('p', { className: 'mono hb-note', text: 'No description yet.' }));
+      if (save) {
+        var ch = h('button', { type: 'button', className: 'btn primary', text: image ? 'Change picture' : 'Add picture' });
+        ch.onclick = function () { pickPic(function (out) { st.textContent = 'Saving…'; save(out).then(function (ok) { if (ok) { o.close(); done(); } else st.textContent = 'Could not save it. Try a smaller picture.'; }); }, function (t) { st.textContent = t; }); };
+        var row = [ch];
+        if (image) { var rm = h('button', { type: 'button', className: 'btn', text: 'Remove picture' }); G.two(rm, 'Remove picture', function () { save('').then(function (ok) { if (ok) { o.close(); done(); } else st.textContent = 'Could not remove it.'; }); }); row.push(rm); }
+        kids.push(h('div', { className: 'ef' }, row));
+      }
+      kids.push(st);
+      var cl = h('button', { type: 'button', className: 'btn', text: 'Close' }); cl.onclick = function () { o.close(); }; kids.push(cl);
+      o = overlay(title, kids);
+    }
+    function showCore(core, mineToo) {
+      showPicture(core.name || 'Core item', 'Core item', core.desc, core.image, mineToo && core.name ? function (img) { return call('coreitem', { action: 'set', image: img }).then(function (r) { return r.ok; }); } : null, function () { mine(); });
+    }
     function mine() {
       call('market', { action: 'myitems' }).then(function (r) {
         clear(root); if (!r.ok) { root.appendChild(note(r.j.error || 'Could not open your items.')); return; }
-        var total = 0; r.j.items.forEach(function (x) { total += x.qty; });
-        var wrap = h('div', { className: 'hb-wrap' }, [h('p', { className: 'mk-tot', text: 'You carry ' + total + ' item' + (total === 1 ? '' : 's') + ' (' + r.j.items.length + ' kind' + (r.j.items.length === 1 ? '' : 's') + ')' }),
-          h('p', { className: 'mk-tot' + (r.j.debt ? ' bad' : ''), text: 'Karma: ' + money(r.j.karma) + (r.j.debt ? ' · Debt: -' + money(r.j.debt) : '') })]);
+        var wrap = h('div', { className: 'hb-wrap it-page' }, [h('h2', { className: 'it-title', text: 'Items' }), coreBox(r.j.core),
+          h('div', { className: 'it-karma' + (r.j.debt ? ' bad' : '') }, [h('span', { text: 'Karma debt: ' + (r.j.debt ? '-' + money(r.j.debt) : '0') }), h('span', { text: 'Karma: ' + money(r.j.karma) })])]);
         if (r.j.battle) wrap.appendChild(h('p', { className: 'mk-msg bad', text: 'You are in battle. You cannot use items or the Marketplace until the headmaster ends the battle.' }));
         if (msg) wrap.appendChild(h('p', { className: 'mk-msg' + (err ? ' bad' : ''), text: msg, role: 'status' }));
         if (!r.j.items.length) wrap.appendChild(note('Nothing here yet. The headmaster adds items as you earn them.'));
-        var ol = h('ol', { className: 'il-list' });
         function done(r2, fail) { err = !r2.ok; msg = r2.ok ? r2.j.message : (r2.j.error || fail); if (r2.ok && G.reloadChar) G.reloadChar(); mine(); if (r2.ok && r2.j.changes && r2.j.changes.length) G.showResult(r2.j.item || 'Item', r2.j.changes); }
-        r.j.items.forEach(function (x) {
-          var lk = !!x.locked;
+        // Tap an item to read about it and to use, trade, sell or lock it.
+        function showItem(x) {
+          var o, lk = !!x.locked;
           var ub = h('button', { type: 'button', className: 'btn sq primary' });
           function useGo(stat) { call('market', { action: 'use', name: x.name, stat: stat || '' }).then(function (r3) { done(r3, 'Could not use it.'); }); }
-          if (x.statUp && x.statUp.mode === 'choose') ub.onclick = function () { G.pickStat(x, useGo); }; else G.two(ub, 'Use', function () { useGo(); });
+          if (x.statUp && x.statUp.mode === 'choose') ub.onclick = function () { o.close(); G.pickStat(x, useGo); }; else G.two(ub, 'Use', function () { o.close(); useGo(); });
           ub.textContent = 'Use'; ub.disabled = !x.usable || lk || !!r.j.battle;
           var tb = h('button', { type: 'button', className: 'btn sq', text: 'Trade' }); tb.disabled = lk;
-          tb.onclick = function () { var s = document.querySelector('#it-trade select[aria-label="Item to give"]'); if (s) { s.value = x.name; if (s.onchange) s.onchange(); } var t = $('it-trade'); if (t) t.scrollIntoView({ block: 'center' }); };
+          tb.onclick = function () { o.close(); var s = document.querySelector('#it-trade select[aria-label="Item to give"]'); if (s) { s.value = x.name; if (s.onchange) s.onchange(); } var t = $('it-trade'); if (t) t.scrollIntoView({ block: 'center' }); };
           var q = h('input', { type: 'number', min: 1, max: x.qty, value: 1, className: 'ni', 'aria-label': 'How many to sell' }), sb = h('button', { type: 'button', className: 'btn sq' });
-          G.two(sb, 'Sell', function () { call('market', { action: 'sell', name: x.name, qty: q.value }).then(function (r2) { done(r2, 'Could not sell.'); }); }); sb.textContent = 'Sell'; sb.disabled = !x.sellable || lk || !!r.j.battle;
+          G.two(sb, 'Sell', function () { o.close(); call('market', { action: 'sell', name: x.name, qty: q.value }).then(function (r2) { done(r2, 'Could not sell.'); }); }); sb.textContent = 'Sell'; sb.disabled = !x.sellable || lk || !!r.j.battle;
           var kb = h('button', { type: 'button', className: 'btn sq', text: lk ? 'Unlock' : 'Lock', 'aria-pressed': String(lk), title: 'A locked item cannot be used, sold or traded by accident' });
-          kb.onclick = function () { call('market', { action: 'lock', name: x.name, locked: !lk }).then(function (r4) { done(r4, 'Could not change the lock.'); }); };
-          ol.appendChild(h('li', { className: lk ? 'locked' : '' }, [
-            h('div', { className: 'il-line' }, [h('b', { text: x.name }), h('span', { className: 'mono', text: '×' + x.qty }), lk ? badge('Locked', true) : null, x.sellable ? badge('Sells for ' + money(x.worth) + ' each', true) : null]),
-            x.desc ? h('p', { className: 'pre hb-note', text: x.desc }) : null,
+          kb.onclick = function () { o.close(); call('market', { action: 'lock', name: x.name, locked: !lk }).then(function (r4) { done(r4, 'Could not change the lock.'); }); };
+          var cl = h('button', { type: 'button', className: 'btn sq', text: 'Close' }); cl.onclick = function () { o.close(); };
+          o = overlay(x.name, [h('p', { className: 'mono red', text: 'Item · ×' + x.qty }), h('h3', { text: x.name }),
+            x.image ? h('img', { className: 'it-d-img', src: x.image, alt: '' }) : null,
+            h('div', { className: 'il-line' }, [lk ? badge('Locked', true) : null, x.sellable ? badge('Sells for ' + money(x.worth) + ' each', true) : null]),
+            x.desc ? h('p', { className: 'pre' }, [x.desc]) : h('p', { className: 'mono hb-note', text: 'No description yet.' }),
             x.dice && x.dice.length ? h('p', { className: 'mono hb-note', text: 'Rolls when used: ' + x.dice.join(', ') }) : null,
             x.use && x.use.length ? h('p', { className: 'mono hb-note', text: 'Gives: ' + x.use.join(', ') }) : null,
             x.statUp ? h('p', { className: 'mono hb-note', text: x.statUp.mode === 'random' ? 'Raises a random stat (' + x.statUp.stats.map(function (t) { return t.k; }).join(', ') + ') by +' + x.statUp.amt + ' for good.' : 'Raises one stat of your choice by +' + x.statUp.amt + ' for good.' }) : null,
             x.cures && x.cures.length ? h('p', { className: 'mono hb-note', text: 'Cures: ' + x.cures.join(', ') }) : null,
-            h('div', { className: 'il-btns' }, [ub, tb, x.sellable && x.qty > 1 ? q : null, sb, kb])]));
-        });
-        if (r.j.items.length) wrap.appendChild(h('div', { className: 'mk-detail il' }, [h('h3', { className: 'il-h', text: 'List of items' }), ol]));
+            h('div', { className: 'il-btns' }, [ub, tb, x.sellable && x.qty > 1 ? q : null, sb, kb, cl])]);
+        }
+        if (r.j.items.length) {
+          var grid = h('div', { className: 'it-grid' });
+          r.j.items.forEach(function (x) {
+            var im = tilePic(x.image, x.name); if (x.qty > 1) im.appendChild(h('span', { className: 'it-qty', text: 'x' + x.qty }));
+            var t = h('button', { type: 'button', className: 'it-tile' + (x.locked ? ' locked' : ''), 'aria-label': x.name + (x.qty > 1 ? ', ' + x.qty + ' of them' : '') + (x.locked ? ', locked' : '') }, [im, h('span', { className: 'it-nm', text: x.name })]);
+            t.onclick = function () { showItem(x); };
+            grid.appendChild(t);
+          });
+          wrap.appendChild(grid);
+        }
         wrap.appendChild(tradePanel(r.j));
+        root.appendChild(wrap);
+      });
+    }
+    // Mammon's account: change the picture of any item in the registry, or of any soul's core item. Tap one to read it first.
+    function pictures() {
+      clear(root); root.appendChild(note('Opening…'));
+      Promise.all([call('world', { action: 'wlist' }), call('coreitem', { action: 'list' })]).then(function (rs) {
+        var wl = rs[0], cl = rs[1]; clear(root);
+        var wrap = h('div', { className: 'hb-wrap it-page' }, [h('h2', { className: 'it-title', text: 'Item pictures' }), note('Tap an item to read its description and change or remove its picture.')]);
+        if (msg) wrap.appendChild(h('p', { className: 'mk-msg' + (err ? ' bad' : ''), text: msg, role: 'status' }));
+        function grid(rows) {
+          var g = h('div', { className: 'it-grid' });
+          rows.forEach(function (x) {
+            var t = h('button', { type: 'button', className: 'it-tile', 'aria-label': x.label }, [tilePic(x.image, x.label), h('span', { className: 'it-nm', text: x.label }), x.sub ? h('span', { className: 'it-sub', text: x.sub }) : null]);
+            t.onclick = function () { showPicture(x.label, x.kind, x.desc, x.image, function (img) { return x.save(img); }, function () { msg = 'Picture saved.'; err = false; pictures(); }); };
+            g.appendChild(t);
+          });
+          return g;
+        }
+        wrap.appendChild(h('h3', { className: 'it-sec', text: 'Items in the World registry' }));
+        if (!wl.ok) wrap.appendChild(note(wl.j.error || 'Could not open the registry.'));
+        else {
+          var its = (wl.j.entries || []).filter(function (e) { return e.kind === 'item'; });
+          if (!its.length) wrap.appendChild(note('No items are registered yet.'));
+          else wrap.appendChild(grid(its.map(function (e) { return { label: e.name, kind: 'Item', desc: e.desc, image: e.image, save: function (img) { return call('world', { action: 'wimage', id: e.id, image: img }).then(function (r) { return r.ok; }); } }; })));
+        }
+        wrap.appendChild(h('h3', { className: 'it-sec', text: 'Core items (one per soul)' }));
+        if (!cl.ok) wrap.appendChild(note(cl.j.error || 'Could not open the core items.'));
+        else {
+          var cs = (cl.j.souls || []).filter(function (s) { return s.item; });
+          if (!cs.length) wrap.appendChild(note('No soul has a core item yet.'));
+          else wrap.appendChild(grid(cs.map(function (s) { return { label: s.item, sub: s.name, kind: 'Core item · ' + s.name, desc: s.desc, image: s.image, save: function (img) { return call('coreitem', { action: 'set', id: s.id, image: img }).then(function (r) { return r.ok; }); } }; })));
+        }
         root.appendChild(wrap);
       });
     }
@@ -1792,7 +1880,20 @@
         quickItem(), everyone]);
       root.appendChild(h('div', { className: 'hb-wrap dm-split' }, [left, h('div', { className: 'dm-right' }, [out, inv])]));
     }
-    return { enter: function () { msg = ''; clear(root).appendChild(note('Opening…')); if (isDM()) { (G.reloadChars ? G.reloadChars() : Promise.resolve()).then(tools); } else { mine(); } }, reset: reset };
+    return { enter: function () { msg = ''; clear(root).appendChild(note('Opening…')); if (roleNow() === 'mammon') { pictures(); } else if (isDM()) { (G.reloadChars ? G.reloadChars() : Promise.resolve()).then(tools); } else { mine(); } }, reset: reset };
+  })();
+
+  /* ======================= FREEDOM WALL (players and the headmaster write; guests only read it on the start page) ======================= */
+  modules.wall = (function () {
+    var root = $('pane-wall'), inst = null;
+    function stop() { if (inst) { inst.destroy(); inst = null; } }
+    return {
+      enter: function () {
+        stop(); clear(root); var host = h('div', { className: 'fw-host' }); root.appendChild(host);
+        if (window.GWall) inst = window.GWall.mount(host, { write: true, auth: authBody }); else host.appendChild(note('The wall could not load. Refresh the page.'));
+      },
+      leave: stop, reset: function () { stop(); clear(root); },
+    };
   })();
 
   /* ======================= ROLL FOR AN NPC OR MONSTER ======================= */

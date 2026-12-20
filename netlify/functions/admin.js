@@ -53,7 +53,7 @@ function fromSheet(d) {
 // Only known fields get saved, with sane limits.
 function clean(c, old) {
   return {
-    id: old.id, key: old.key, createdAt: old.createdAt, image: c.image ? old.image : '', buffs: Array.isArray(old.buffs) ? old.buffs : [],
+    id: old.id, key: old.key, createdAt: old.createdAt, image: c.image ? old.image : '', banner: old.banner, buffs: Array.isArray(old.buffs) ? old.buffs : [],
     // Live vitals are changed only through vitals.js, so saving the form never overwrites them (HP now is only trimmed to the new max).
     hpNow: old.hpNow == null ? undefined : Math.min(old.hpNow, N(c.hp, 0, 9999) + (Array.isArray(old.buffs) ? old.buffs : []).reduce((a, x) => a + (x.stat === 'HP' ? Number(x.amt) || 0 : 0), 0)), exp: old.exp, expMax: old.expMax, statPoints: old.statPoints, inBattle: old.inBattle || undefined,
     name: S(c.name, 100), gender: T(c.gender), dates: T(c.dates), persona: T(c.persona), destiny: T(c.destiny), karma: T(c.karma), appearance: T(c.appearance),

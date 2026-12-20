@@ -237,7 +237,8 @@ exports.handler = async (event) => {
     }
     if (b.action === 'myitems') {
       const stl = await loadStatuses(getStore('gehenna-statuses'));
-      return reply(200, Object.assign(view(c), { battle: !!c.inBattle, items: (c.items || []).map((x) => { const e = byName[String(x.name).toLowerCase()]; return { name: x.name, qty: x.qty, desc: x.desc || (e && e.desc) || '', usable: !!(e && (e.usable || e.ticket === 'discount')), use: e && e.usable && Array.isArray(e.use) ? e.use.map(fxLabel) : [], dice: e && e.usable && Array.isArray(e.effects) ? e.effects.map(diceName) : [],
+      const ci = c.id ? await getStore('gehenna-coreimg').get(c.id, { type: 'json' }) : null;
+      return reply(200, Object.assign(view(c), { battle: !!c.inBattle, core: { name: c.itemName || '', desc: c.itemDesc || '', image: ci && ci.image ? '/.netlify/functions/coreitem?img=' + c.id + '&v=' + (ci.at || 0) : '' }, items: (c.items || []).map((x) => { const e = byName[String(x.name).toLowerCase()]; return { name: x.name, qty: x.qty, image: e && e.image ? '/.netlify/functions/world?img=' + e.id + '&v=' + Date.parse(e.updatedAt || 0) : '', desc: x.desc || (e && e.desc) || '', usable: !!(e && (e.usable || e.ticket === 'discount')), use: e && e.usable && Array.isArray(e.use) ? e.use.map(fxLabel) : [], dice: e && e.usable && Array.isArray(e.effects) ? e.effects.map(diceName) : [],
         statUp: e && e.usable && e.statUp && e.statUp.mode !== 'none' ? { mode: e.statUp.mode, amt: e.statUp.amt, stats: (e.statUp.stats && e.statUp.stats.length ? e.statUp.stats : ST).map((k) => ({ k, score: Number(((c.stats || {})[k] || {}).score) || 0 })) } : null,
         cures: e && e.usable && e.cleanse ? (e.cleanse.all ? ['every debuff'] : []).concat((e.cleanse.ids || []).map((id) => (stl.find((s2) => s2.id === id) || {}).name).filter(Boolean)) : [], locked: !!x.locked, sellable: !!(e && e.sellable && worth(e) > 0), worth: e ? worth(e) : 0 }; }) }));
     }

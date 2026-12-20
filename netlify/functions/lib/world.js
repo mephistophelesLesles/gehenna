@@ -47,6 +47,17 @@ async function worldAdmin(b, store) {
     await store.setJSON(next.id, next);
     return [200, { entry: Object.assign(pub(next), { hasImage: !!next.image }) }];
   }
+  if (b.action === 'wimage') { // change only the picture of one entry (Mammon's account may do this)
+    if (!ID.test(String(b.id || ''))) return [400, { error: 'Bad id' }];
+    const old = await store.get(b.id, { type: 'json' });
+    if (!old) return [404, { error: 'That item no longer exists.' }];
+    if (b.image === '') old.image = '';
+    else if (imgOk(b.image, 250000)) old.image = b.image;
+    else return [400, { error: 'That picture is not allowed or is too big.' }];
+    old.updatedAt = new Date().toISOString();
+    await store.setJSON(old.id, old);
+    return [200, { entry: Object.assign(pub(old), { hasImage: !!old.image }) }];
+  }
   if (b.action === 'wdelete') {
     if (!ID.test(String(b.id || ''))) return [400, { error: 'Bad id' }];
     await store.delete(b.id); return [200, { ok: true }];

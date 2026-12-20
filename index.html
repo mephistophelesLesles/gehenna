@@ -4,6 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:wght@400;500;700&family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=Comic+Neue:wght@400;700&family=Permanent+Marker&family=Press+Start+2P&family=Special+Elite&family=VT323&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@700&text=%E7%85%89%E7%8D%84%E9%AD%82&display=swap">
 <style>
   /* Layout: ink-black page, red disc and vertical kanji in the hero, ledger-style sections, form on the left with a live sheet beside it. Single dark look by design. */
@@ -546,8 +547,31 @@
   .imgrow { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.8rem; align-items: start; padding: 0.6rem; border: 1px solid var(--line); background: var(--bg); }
   .imgrow .thumb { width: 7rem; height: 5rem; object-fit: cover; border: 1px solid var(--line); }
   .imgctl { display: grid; gap: 0.5rem; min-width: 0; }
+  /* Banner a soul can customise: picture, font, colour, size and where the text sits */
+  .pv-stage { position: relative; display: flex; align-items: flex-end; flex: 1; min-width: 0; }
+  .pv-hero.custom { display: block; height: var(--bh, 14rem); min-height: 0; padding: 0; }
+  .pv-hero.custom .pv-stage { position: absolute; inset: 1.4rem 1.2rem 1.4rem 1.8rem; display: block; }
+  .pv-hero.custom .pv-id { position: absolute; left: calc(var(--bx, 0) * 1%); top: calc(var(--by, 100) * 1%); transform: translate(calc(var(--bx, 0) * -1%), calc(var(--by, 100) * -1%)); width: max-content; max-width: 75%; z-index: 2; }
+  @media (max-width: 40rem) { .pv-hero.custom .pv-id { max-width: 100%; } }
+  .pv-hero.custom.has-img { background: linear-gradient(rgba(0, 0, 0, var(--dim, 0.35)), rgba(0, 0, 0, var(--dim, 0.35))), var(--bimg) center / cover no-repeat; }
+  .pv-hero.nosun .pv-sun, .pv-hero.nosun .pv-kanji { display: none; }
+  .pv .pv-hero.custom .pv-id h2 { font-size: calc(clamp(2.4rem, 9vw, 4.2rem) * var(--ts, 1)); }
+  .pv .pv-hero.custom .pv-id .mono { font-size: calc(0.76rem * var(--ts, 1)); }
+  .pv .pv-hero.ff .pv-id h2, .pv .pv-hero.ff .pv-id .mono { font-family: var(--bf); }
+  .pv .pv-hero.cc .pv-id h2, .pv .pv-hero.cc .pv-id .mono { color: var(--bc); }
+  .pv-hero.editing .pv-id { cursor: move; touch-action: none; outline: 1px dashed rgba(255, 255, 255, 0.6); outline-offset: 6px; }
+  .pv-bbar { display: flex; justify-content: flex-end; margin: -0.6rem 0 0; }
+  .pv-bedit { display: grid; gap: 0.9rem; padding: 1rem; border: 1px solid var(--line); border-top: 2px solid var(--red); background: var(--surface); }
+  .pv-bedit[hidden] { display: none; }
+  .pv-bedit .bgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9rem 1.2rem; }
+  .pv-bedit label.bf { display: grid; gap: 0.3rem; font-size: 0.85rem; } .pv-bedit label.bf > span { font-family: var(--f-mono); font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--red-hi); }
+  .pv-bedit select, .pv-bedit input[type=color] { background: var(--bg); color: var(--fg); border: 1px solid var(--line); padding: 0.4rem; font: inherit; border-radius: 0; width: 100%; } .pv-bedit input[type=color] { height: 2.4rem; padding: 0.15rem; }
+  .pv-bedit input[type=range] { width: 100%; accent-color: var(--red); }
+  .pv-bedit .brow { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .pv-bedit .hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
 </style>
 <link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="wall.css">
 <link rel="stylesheet" href="vn.css">
 <link rel="stylesheet" href="dice3d.css">
 
@@ -564,6 +588,7 @@
   <span class="mono">Gehenna</span>
   <nav aria-label="Sections">
     <a href="#create">Create your soul</a>
+    <a href="#wall-public">Freedom Wall</a>
   <a href="#login" id="login-link">Login</a></nav>
 </header>
 
@@ -625,6 +650,10 @@
         </article>
       </div>
     </div>
+  </section>
+
+  <section id="wall-public" aria-label="Freedom Wall">
+    <div class="wrap"><div id="wall-public-host"></div></div>
   </section>
 
   <section id="storyline" hidden aria-label="Storyline">
@@ -953,6 +982,7 @@
       <button type="button" data-pane="quest" aria-pressed="false">Quest Board</button>
       <button type="button" data-pane="note" aria-pressed="false">Notebook</button>
       <button type="button" data-pane="dice" aria-pressed="false">Dice log</button>
+      <button type="button" data-pane="wall" aria-pressed="false">Freedom Wall</button>
       <button type="button" data-pane="fx" id="nav-fx" aria-pressed="false" hidden>Effects</button>
     </nav>
     <div class="btns">
@@ -973,6 +1003,9 @@
     <button type="button" class="btn primary" id="pl-go">Open my profile</button>
     <p id="pl-msg" aria-live="polite"></p>
   </div>
+  <div class="pl-back" id="pl-back" hidden>
+    <button type="button" class="btn" id="pl-back-btn">&larr; Back to character details</button>
+  </div>
   <div class="pane" id="pane-char">
     <div class="pl-view" id="pl-view" hidden></div>
     <div class="adm-grid" id="adm-grid" hidden>
@@ -986,6 +1019,7 @@
   <section class="pane" id="pane-quest" hidden aria-label="Quest Board"></section>
   <section class="pane" id="pane-note" hidden aria-label="Notebook"></section>
   <section class="pane" id="pane-dice" hidden aria-label="Dice log"></section>
+  <section class="pane" id="pane-wall" hidden aria-label="Freedom Wall"></section>
   <section class="pane" id="pane-fx" hidden aria-label="Effects"></section>
 </div>
 
@@ -2004,8 +2038,73 @@
       x.redo = function (us) { var y = make(us); x.vals = y.vals; x.txt = y.txt; x.cls = y.cls; };
       return x;
     }
-    w.appendChild(h('div', { className: 'pv-hero' }, [h('div', { className: 'pv-sun', 'aria-hidden': 'true' }), h('div', { className: 'pv-kanji', 'aria-hidden': 'true', text: '魂' }),
-      h('div', { className: 'pv-id' }, [h('p', { className: 'mono', text: 'A soul on trial' }), h('h2', { text: c.name }), h('p', { className: 'mono', text: 'Level ' + (c.level || 1) }), c.dates && h('p', { className: 'mono', text: c.dates })])]));
+    var hero = h('div', { className: 'pv-hero' }), idBox = h('div', { className: 'pv-id' }, [h('p', { className: 'mono', text: 'A soul on trial' }), h('h2', { text: c.name }), h('p', { className: 'mono', text: 'Level ' + (c.level || 1) }), c.dates && h('p', { className: 'mono', text: c.dates })]);
+    hero.appendChild(h('div', { className: 'pv-sun', 'aria-hidden': 'true' })); hero.appendChild(h('div', { className: 'pv-kanji', 'aria-hidden': 'true', text: '魂' })); hero.appendChild(h('div', { className: 'pv-stage' }, [idBox]));
+    applyBanner(hero, bannerOf(c)); w.appendChild(hero);
+    if (!isHm && pkey) (function () { // the soul can restyle their own banner (own scope so its names cannot clash with the rest of the sheet)
+      var saved = bannerOf(c), bs = Object.assign({}, BDEF, saved || {}), newImg = '', rmImg = false;
+      var panel = h('div', { className: 'pv-bedit', hidden: true }), btn = h('button', { type: 'button', className: 'btn', text: 'Edit banner', 'aria-expanded': 'false' });
+      var bmsg = h('small', { className: 'mono', 'aria-live': 'polite' }), sx = null, sy = null;
+      var live = function () { applyBanner(hero, bs); };
+      var rng = function (label, key, min, max, step, show) {
+        var out = h('small', { className: 'mono', text: show(bs[key]) }), inp = h('input', { type: 'range', min: min, max: max, step: step, value: bs[key], 'aria-label': label });
+        inp.oninput = function () { bs[key] = +inp.value; out.textContent = show(bs[key]); live(); };
+        return { box: h('label', { className: 'bf' }, [h('span', { text: label }), inp, out]), inp: inp, out: out };
+      };
+      var fsel = h('select', { 'aria-label': 'Font' }, Object.keys(BFONTS).map(function (k) { return h('option', { value: k, text: BFONTS[k].n, selected: k === bs.font }); }));
+      fsel.onchange = function () { bs.font = fsel.value; live(); };
+      var col = h('input', { type: 'color', value: bs.color || '#f3efea', 'aria-label': 'Text colour' }), colReset = h('button', { type: 'button', className: 'link', text: 'Use the default colour' });
+      col.oninput = function () { bs.color = col.value; live(); }; colReset.onclick = function () { bs.color = ''; live(); };
+      var pf = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Choose a banner picture' }), pickB = h('button', { type: 'button', className: 'btn', text: 'Choose banner picture' }), noPic = h('button', { type: 'button', className: 'link', text: 'Remove picture' });
+      pickB.onclick = function () { pf.click(); };
+      pf.onchange = function () {
+        var f = pf.files && pf.files[0]; if (!f) return; bmsg.textContent = 'Reading the picture…';
+        shrink(f, function (d) { if (!d) { bmsg.textContent = 'Could not read that image.'; return; } newImg = d; rmImg = false; bs.src = d; bmsg.textContent = ''; live(); });
+      };
+      noPic.onclick = function () { newImg = ''; rmImg = true; bs.src = ''; live(); };
+      var sun = h('input', { type: 'checkbox', checked: bs.sun !== false }); sun.onchange = function () { bs.sun = sun.checked; live(); };
+      var rSize = rng('Text size', 'size', 0.5, 1.6, 0.05, function (v) { return Math.round(v * 100) + '%'; });
+      var rH = rng('Banner height', 'h', 10, 28, 0.5, function (v) { return v + 'rem'; });
+      var rDim = rng('Darken the picture', 'dim', 0, 85, 1, function (v) { return v + '%'; });
+      var rX = rng('Move text left / right', 'x', 0, 100, 1, function (v) { return Math.round(v) + '%'; }), rY = rng('Move text up / down', 'y', 0, 100, 1, function (v) { return Math.round(v) + '%'; });
+      var save = h('button', { type: 'button', className: 'btn primary', text: 'Save banner' }), cancel = h('button', { type: 'button', className: 'btn', text: 'Cancel' }), reset = h('button', { type: 'button', className: 'link', text: 'Reset to the original banner' });
+      var close = function () { panel.hidden = true; hero.classList.remove('editing'); btn.setAttribute('aria-expanded', 'false'); btn.textContent = 'Edit banner'; };
+      btn.onclick = function () { if (!panel.hidden) { cancel.onclick(); return; } panel.hidden = false; hero.classList.add('editing'); btn.setAttribute('aria-expanded', 'true'); btn.textContent = 'Close editor'; live(); };
+      cancel.onclick = function () { close(); applyBanner(hero, saved); };
+      var post = function (body) {
+        bmsg.textContent = 'Saving…'; save.disabled = reset.disabled = true;
+        fetch('/.netlify/functions/banner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ key: pkey }, body)) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (r) { save.disabled = reset.disabled = false; if (!r.ok || !r.j.char) { bmsg.textContent = r.j.error || 'Could not save.'; return; } pchar = r.j.char; profile(pchar); })
+          .catch(function () { save.disabled = reset.disabled = false; bmsg.textContent = 'Could not reach the server.'; });
+      };
+      save.onclick = function () {
+        var body = { banner: { font: bs.font, color: bs.color, size: bs.size, x: Math.round(bs.x), y: Math.round(bs.y), h: bs.h, dim: bs.dim, sun: bs.sun !== false } };
+        if (newImg) body.image = newImg; if (rmImg) body.removeImage = true; post(body);
+      };
+      reset.onclick = function () { post({ reset: true }); };
+      sx = rX; sy = rY;
+      // Drag the name block anywhere on the banner (the two sliders do the same for keyboards).
+      idBox.addEventListener('pointerdown', function (ev) {
+        if (panel.hidden) return; ev.preventDefault();
+        var stage = idBox.parentNode, sr = stage.getBoundingClientRect(), br = idBox.getBoundingClientRect(), dx = ev.clientX - br.left, dy = ev.clientY - br.top;
+        var cl = function (v) { return Math.max(0, Math.min(100, v)); };
+        try { idBox.setPointerCapture(ev.pointerId); } catch (e) {}
+        var mv = function (e) {
+          var fw = sr.width - br.width, fh = sr.height - br.height;
+          bs.x = fw > 1 ? cl((e.clientX - sr.left - dx) / fw * 100) : 0; bs.y = fh > 1 ? cl((e.clientY - sr.top - dy) / fh * 100) : 0;
+          sx.inp.value = bs.x; sx.out.textContent = Math.round(bs.x) + '%'; sy.inp.value = bs.y; sy.out.textContent = Math.round(bs.y) + '%'; live();
+        };
+        var up = function () { idBox.removeEventListener('pointermove', mv); idBox.removeEventListener('pointerup', up); idBox.removeEventListener('pointercancel', up); };
+        idBox.addEventListener('pointermove', mv); idBox.addEventListener('pointerup', up); idBox.addEventListener('pointercancel', up);
+      });
+      panel.appendChild(h('p', { className: 'hint', text: 'Make the top card yours. Drag the name on the banner, or use the sliders. Nothing is saved until you press Save banner.' }));
+      panel.appendChild(h('div', { className: 'brow' }, [pf, pickB, noPic]));
+      panel.appendChild(h('div', { className: 'bgrid' }, [h('label', { className: 'bf' }, [h('span', { text: 'Font' }), fsel]), h('label', { className: 'bf' }, [h('span', { text: 'Text colour' }), col, colReset]), rSize.box, rH.box, rDim.box, rX.box, rY.box]));
+      panel.appendChild(h('label', { className: 'brow' }, [sun, 'Show the red sun and 魂']));
+      panel.appendChild(h('div', { className: 'brow' }, [save, cancel, reset, bmsg]));
+      w.appendChild(h('div', { className: 'pv-bbar' }, [btn])); w.appendChild(panel);
+    })();
     var init = (c.initiative != null ? c.initiative : ((c.stats.DEX && c.stats.DEX.mod) || 0)) + fxSum('Initiative');
     var det = [['Gender', c.gender], ['Languages', c.languages], ['Persona', c.persona], ['Destiny', c.destiny], ['Karma', c.karma], ['Appearance', c.appearance], ['Core item', c.itemName + (c.itemDesc ? ' - ' + c.itemDesc : '')], ['Quirks', String(c.quirk || '').split('\n').filter(Boolean).join(', ')]]
       .filter(function (p) { return p[1] && p[1].trim(); }).map(function (p) { return h('div', {}, [h('dt', { text: p[0] }), (p[1].length > 220 || p[1].split('\n').length > 4) ? h('dd', {}, [fold(p[1], '', 220)]) : h('dd', { text: p[1] })]); });
@@ -2139,6 +2238,30 @@
     tab = 'story'; cur = 'new'; render();
   }
   // Pictures are shrunk in the browser so a chapter stays small.
+  /* ---------- Banner a soul can customise ---------- */
+  var BFONTS = {
+    '': { n: 'Default' }, bodoni: { n: 'Bodoni', css: "'Bodoni Moda', serif" },
+    cinzel: { n: 'Cinzel', css: "'Cinzel', serif", gf: 'Cinzel:wght@600' }, mincho: { n: 'Shippori Mincho', css: "'Shippori Mincho', serif", gf: 'Shippori+Mincho:wght@600' },
+    grotesk: { n: 'Hanken Grotesk', css: "'Hanken Grotesk', sans-serif" }, plex: { n: 'IBM Plex Mono', css: "'IBM Plex Mono', monospace" },
+    typewriter: { n: 'Special Elite', css: "'Special Elite', monospace" }, marker: { n: 'Permanent Marker', css: "'Permanent Marker', cursive" },
+    caveat: { n: 'Caveat', css: "'Caveat', cursive" }, comic: { n: 'Comic Neue', css: "'Comic Neue', sans-serif" },
+    vt: { n: 'VT323', css: "'VT323', monospace" }, pixel: { n: 'Press Start 2P', css: "'Press Start 2P', monospace" }
+  };
+  var fontsLoaded = {};
+  function loadFont(k) { var f = BFONTS[k]; if (!f || !f.gf || fontsLoaded[k]) return; fontsLoaded[k] = 1; var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + f.gf + '&display=swap'; document.head.appendChild(l); }
+  var BDEF = { src: '', font: '', color: '', size: 1, x: 0, y: 100, h: 14, dim: 35, sun: true };
+  function bannerOf(c) { var b = c && c.banner; return b ? { src: b.img || '', font: b.font || '', color: b.color || '', size: b.size || 1, x: b.x == null ? 0 : b.x, y: b.y == null ? 100 : b.y, h: b.h || 14, dim: b.dim == null ? 35 : b.dim, sun: b.sun !== false } : null; }
+  function applyBanner(hero, b) {
+    ['custom', 'has-img', 'nosun', 'ff', 'cc'].forEach(function (k) { hero.classList.remove(k); });
+    hero.removeAttribute('style'); if (!b) return;
+    var st = hero.style; hero.classList.add('custom'); loadFont(b.font);
+    st.setProperty('--bh', b.h + 'rem'); st.setProperty('--bx', b.x); st.setProperty('--by', b.y); st.setProperty('--ts', b.size); st.setProperty('--dim', b.dim / 100);
+    if (b.src) { hero.classList.add('has-img'); st.setProperty('--bimg', 'url("' + b.src + '")'); }
+    if (b.sun === false) hero.classList.add('nosun');
+    if (b.font && BFONTS[b.font] && BFONTS[b.font].css) { hero.classList.add('ff'); st.setProperty('--bf', BFONTS[b.font].css); }
+    if (b.color) { hero.classList.add('cc'); st.setProperty('--bc', b.color); }
+  }
+
   function shrink(file, cb) {
     var r = new FileReader();
     r.onerror = function () { cb(null); };
@@ -2724,6 +2847,8 @@
 })();
 </script>
 <script src="hub.js"></script>
+<script src="wall.js"></script>
+<script>(function(){var el=document.getElementById("wall-public-host");if(el&&window.GWall)window.GWall.mount(el,{write:false});})();</script>
 <script src="vn.js"></script>
 <script src="dice3d.js"></script>
 </body></html>

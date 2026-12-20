@@ -1,0 +1,35 @@
+/* Freedom Wall */
+.fw { display: grid; justify-items: center; gap: 0.7rem; text-align: center; }
+.fw-title { font-family: var(--f-display); font-weight: 500; color: var(--red); font-size: clamp(1.7rem, 4.5vw, 2.5rem); letter-spacing: 0.08em; text-transform: uppercase; }
+.fw-sub { font-size: 0.85rem; font-weight: 700; color: var(--fg); }
+.fw-tools { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; justify-content: center; align-items: center; min-height: 2rem; }
+.fw-link { background: none; border: 0; padding: 0.35rem 0.2rem; cursor: pointer; color: var(--red); font-family: var(--f-display); font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.fw-link:hover { color: var(--red-hi); text-decoration: underline; }
+.fw-note { font-size: 0.85rem; color: var(--muted); }
+.fw-hang { position: relative; width: min(100%, 56rem); height: 44px; margin-bottom: -6px; }
+.fw-hang svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fw-hang line { stroke: #3a3535; stroke-width: 1.5; }
+.fw-hang i { position: absolute; left: 50%; top: 0; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #cf7676; }
+.fw-frame { width: min(100%, 56rem); background: #cf7676; padding: clamp(8px, 1.6vw, 14px); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+.fw-board { position: relative; container-type: inline-size; aspect-ratio: 1000 / 620; background: #141011; border-radius: 8px; overflow: hidden; text-align: left; }
+.fw-snap { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
+.fw-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #5b4d4d; font-family: var(--f-mono); font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; margin: 0; pointer-events: none; }
+.fw-it { position: absolute; margin: 0; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; user-select: none; -webkit-user-select: none; }
+.fw-it img { display: block; width: 100%; height: auto; pointer-events: none; border-radius: 2px; }
+.fw-it.own { cursor: grab; touch-action: none; }
+.fw-it.own:active { cursor: grabbing; }
+.fw-it.sel { outline: 1px dashed var(--red-hi); outline-offset: 3px; }
+.fw-grip { position: absolute; right: -9px; bottom: -9px; width: 16px; height: 16px; background: var(--red); border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize; touch-action: none; z-index: 5; }
+.fw-nav { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; align-items: center; }
+.fw-nav .btn:disabled { opacity: 0.35; cursor: default; }
+.fw-count { font-family: var(--f-mono); font-size: 0.76rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.fw-ed { width: min(100%, 36rem); display: grid; gap: 0.6rem; text-align: left; background: var(--surface); border: 1px solid var(--line); border-top: 2px solid var(--red); padding: 1rem; }
+.fw-ed[hidden] { display: none; }
+.fw-ed textarea, .fw-ed select { width: 100%; min-width: 0; padding: 0.55rem 0.7rem; background: var(--bg); color: var(--fg); border: 1px solid var(--line); font: inherit; }
+.fw-ed select { width: auto; flex: 1 1 10rem; }
+.fw-ed input[type="range"] { flex: 1 1 8rem; accent-color: var(--red); }
+.fw-ed input[type="color"] { width: 3rem; height: 2.4rem; padding: 0; background: var(--bg); border: 1px solid var(--line); }
+.fw-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.fw-msg { min-height: 1.2rem; font-size: 0.85rem; color: var(--muted); }
+.fw-msg.bad { color: var(--red-hi); }
+#wall-public { padding-block: 3rem; border-top: 1px solid var(--line); }
