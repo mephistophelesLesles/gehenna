@@ -998,7 +998,7 @@
     <p id="adm-msg" aria-live="polite"></p>
     <hr class="sep">
     <p class="mono red">Soul's login</p>
-    <input type="text" id="pl-key" placeholder="Your key (GEH-XXXX-XXXX-XXXX)" autocomplete="off" autocapitalize="characters">
+    <input type="text" id="pl-key" placeholder="Your ID (GEH-XXXX-XXXX-XXXX or the one you chose)" autocomplete="off" autocapitalize="characters">
     <button type="button" class="btn primary" id="pl-go">Open my profile</button>
     <p id="pl-msg" aria-live="polite"></p>
   </div>
@@ -2037,7 +2037,7 @@
       x.redo = function (us) { var y = make(us); x.vals = y.vals; x.txt = y.txt; x.cls = y.cls; };
       return x;
     }
-    var bannerBtn = null; // the small "Edit banner" link, shown beside "Change picture"
+    var idPanel = null; var bannerBtn = null; // the small "Edit banner" link, shown beside "Change picture"
     var hero = h('div', { className: 'pv-hero' }), idBox = h('div', { className: 'pv-id' }, [h('p', { className: 'mono', text: 'A soul on trial' }), h('h2', { text: c.name }), h('p', { className: 'mono', text: 'Level ' + (c.level || 1) }), c.dates && h('p', { className: 'mono', text: c.dates })]);
     hero.appendChild(h('div', { className: 'pv-sun', 'aria-hidden': 'true' })); hero.appendChild(h('div', { className: 'pv-kanji', 'aria-hidden': 'true', text: '魂' })); hero.appendChild(h('div', { className: 'pv-stage' }, [idBox]));
     applyBanner(hero, bannerOf(c)); w.appendChild(hero);
@@ -2154,6 +2154,22 @@
     if (!isHm && pkey) {
       var pf = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Choose a new picture' }), pb = h('button', { type: 'button', className: 'link', text: c.image ? 'Change picture' : 'Add picture' }), ps = h('small', { className: 'mono' });
       pb.onclick = function () { pf.click(); };
+      // The soul can pick their own login ID (the headmaster still sees it in the Undisclosed Files if it is lost).
+      var ib = h('button', { type: 'button', className: 'link', text: 'Change my ID' }), is = h('small', { className: 'mono', text: keep.idMsg || '', role: 'status' });
+      var ii = h('input', { type: 'text', maxLength: 40, autocomplete: 'off', value: keep.idVal || '', 'aria-label': 'Your new ID' }), isv = h('button', { type: 'button', className: 'btn primary', text: 'Save new ID' });
+      idPanel = h('div', { className: 'pv-bedit', hidden: !keep.idOpen }, [h('p', { className: 'mono', text: 'Pick your own login ID' }), h('p', { className: 'dim', text: '10 to 40 characters with at least one letter and one number (letters, numbers, - and _ only). Capitals do not matter. Pick something others cannot guess: anyone who knows it can open your sheet. If you forget it, the headmaster can look it up.' }), ii, isv, is]);
+      function say(t) { keep.idMsg = t; is.textContent = t; }
+      ii.oninput = function () { keep.idVal = ii.value; };
+      ib.onclick = function () { idPanel.hidden = !idPanel.hidden; keep.idOpen = !idPanel.hidden; if (keep.idOpen) ii.focus(); };
+      isv.onclick = function () {
+        var nk = ii.value.trim();
+        if (!/^[A-Za-z0-9_-]{10,40}$/.test(nk) || !/[A-Za-z]/.test(nk) || !/\d/.test(nk)) { say('Needs 10 to 40 characters with at least one letter and one number (letters, numbers, - and _ only).'); return; }
+        isv.disabled = true; say('Saving…');
+        fetch('/.netlify/functions/player', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: pkey, action: 'changekey', newKey: nk }) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (r) { isv.disabled = false; if (!r.ok) { say(r.j.error || 'Could not change it.'); return; } pkey = r.j.key; keep.idVal = ''; ii.value = ''; say('Done. Your ID is now ' + pkey + ' (write it down).'); })
+          .catch(function () { isv.disabled = false; say('Could not reach the server.'); });
+      };
       pf.onchange = function () {
         var f = pf.files && pf.files[0]; if (!f) return; ps.textContent = 'Saving…'; pb.disabled = true;
         shrink(f, function (d) {
@@ -2164,9 +2180,10 @@
             .catch(function () { pb.disabled = false; ps.textContent = 'Could not reach the server.'; });
         });
       };
-      pic = h('div', { className: 'pv-pic' }, [pf, pb, bannerBtn, ps]);
+      pic = h('div', { className: 'pv-pic' }, [pf, pb, bannerBtn, ib, ps]);
     }
     w.appendChild(h('div', { className: 'pv-vit' }, [h('div', { className: 'pv-lv' }, [c.image && h('img', { src: c.image, className: 'pv-thumb', alt: '' }), pic, h('span', { className: 'mono', text: 'Level' }), h('b', { text: String(c.level || 1) })]), h('div', { className: 'pv-vgrid' }, [hpCell, spCell, inCell, xpCell]), det.length ? tg : null]));
+    if (idPanel) w.appendChild(idPanel);
     w.appendChild(body);
 
     var pts = Math.max(0, Math.floor(Number(c.statPoints) || 0)), canSpend = pts > 0 && !isHm && !ro && !!pkey;
